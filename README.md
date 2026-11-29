@@ -120,6 +120,14 @@ in order, and the Shortcut's exact settings: [docs/carplay-shortcut.md](docs/car
 the position amendment: [ADR-006](docs/decisions/adr-006-read-only-byd-import-via-second-account.md).
 `bash scripts/owner-steps/7.sh --dry-run` previews the pre-promotion owner step (the Access policy for the phone's token and the `ATTO_TRIGGER_CLIENT_ID` secret). The homelab units install with the promotion (`install-homelab.yml`, [docs/byd-collector.md](docs/byd-collector.md)).
 
+### Charge check
+
+A third Shortcut, **Charge check**, posts `{"event": "manual"}` to the same endpoint with the same
+phone token. The `202` answers at once with the latest stored reading (`soc_pct`, `range_km`,
+`charging`, `charge_started_at`, `charge_energy_kwh`, `read_at`; never a position) and the homelab
+reads the car within about a minute, tagged `manual`, with no position and no trip. A second tap a
+minute later shows the fresh reading. Build it from [docs/carplay-shortcut.md](docs/carplay-shortcut.md#the-charge-check-shortcut).
+
 ### Charge start and stop
 
 A long-running homelab unit (`atto1-collector-push.service`) listens on BYD's push channel, read-only,
