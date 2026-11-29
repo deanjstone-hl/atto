@@ -47,7 +47,7 @@ account, so a login with the second account does not sign the phone app out
   cost of the import is the three numbers the dashboard shows plus the charge state. (Amendment 1
   adds the position on a CarPlay-triggered reading, and nothing else.)
 - **Where and how often.** A systemd `--user` timer on the homelab runs
-  `collector/run.ts` once every 30 minutes (`collector/systemd/`). Each run is one login and
+  `collector/run.ts` once every 15 minutes (`collector/systemd/`). Each run is one login and
   one realtime request; the realtime request wakes the car's telematics unit, so the interval
   is a battery trade-off (the hass-byd-vehicle README warns of 12 V drain from frequent
   polling) and is not shortened without a reason. The timer ships in the repo and is enabled
@@ -168,7 +168,7 @@ AEDT). The position amends this ADR, which kept location inside the collector.
 - **Position.** `range_observations.latitude` and `longitude`, only on a tagged reading and
   both or neither (a database CHECK says so, and so does `validateRangeObservation`). The reader
   calls pybyd's `get_gps_info` only when run with `--with-location`, which only a triggered run
-  passes; the 30-minute timer never asks. A failed GPS read costs only the position: the tagged
+  passes; the 15-minute timer never asks. A failed GPS read costs only the position: the tagged
   reading is still sent. The position lives only in the private D1 database. It is never in a
   fixture beyond an obvious fake (0, 0), a log (the run logs whether a position was read, never
   its value), a commit or a comment, and no third-party service is called with it: the trips
@@ -213,7 +213,7 @@ integration were not chosen.
   the event.
 - **Debounce and retry, as for CarPlay.** No run starts within two minutes of the end of the last
   one from any trigger; an event inside the window waits, in order, one run per event; a failed
-  run is tried again, up to three runs, then given up on in the journal. The 30-minute timer is
+  run is tried again, up to three runs, then given up on in the journal. The 15-minute timer is
   unchanged and still brackets a session if a push is missed.
 - **Tag and position.** The Worker accepts `charge_start` and `charge_stop` on a reading
   (`READING_EVENTS` in `worker/trigger-events.ts`) but not as a phone trigger, which stays
@@ -221,11 +221,23 @@ integration were not chosen.
   reading. Sessions need no new logic: the run at each end is a poll that sees the charge start or
   stop, so `collector/sessions.ts` takes its bounds from those polls.
 - **Consequences.** The listener holds a sign-in as the second account for as long as it runs,
-  where the reader signs in for a few seconds every 30 minutes; the grant is unchanged and the
-  push channel is read-only. A login by the 30-minute reader may end the listener's push
+  where the reader signs in for a few seconds every 15 minutes; the grant is unchanged and the
+  push channel is read-only. A login by the 15-minute reader may end the listener's push
   connection (pybyd re-signs in after repeated refusals, and the unit restarts the listener if it
   dies); this is not tested live here, so the first real charge is the check
   ([docs/byd-collector.md](../byd-collector.md)). The pushes' payload shape was read from
   pybyd's source, not from a live capture. A start the push reports before the cloud's realtime
   read agrees leaves the tagged reading showing "not charging" and the session unopened until the
   next poll; the timer is the fallback.
+
+## Amendment 3: the poll period is 15 minutes (atto/41)
+
+- **Decision.** The owner chose a 15-minute poll on 29 Nov 2026 (18:05 AEDT), replacing the 30-minute
+  timer in the Decision. `collector/systemd/atto1-collector.timer` is `OnCalendar=*:00/15`, and the
+  Decision's "every 30 minutes" reads 15 everywhere else in this ADR.
+- **Trade-off accepted.** Each run is still one telematics wake-up, so a parked car gets twice as
+  many as before: more 12 V drain. More BYD `1008 service busy` refusals are possible; three were
+  refused in the 24 h to 18:05 AEDT. [atto/39](https://github.com/deanjstone-hl/atto/issues/39)
+  makes the unit retry them.
+- **Deploy.** `scripts/install-homelab.sh` restarts the timers when `collector/systemd/` changed in
+  the promotion, after `daemon-reload`, so the new interval takes effect on promotion.
