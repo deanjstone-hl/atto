@@ -103,6 +103,7 @@ vehicle when it has none (it fills the VIN in, never the nickname), else it make
 | `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | The `atto1-ingest` service token; else `atto1-ingest-client-id` and `atto1-ingest-client-secret` |
 | `ATTO1_BATTERY_KWH` | Pack capacity in kWh; without it charging sessions are not recorded |
 | `ATTO1_URL`, `ATTO1_NICKNAME`, `ATTO1_PYTHON`, `ATTO1_VIN` | Optional: the Worker's origin, `http(s)://host[:port]` with no path (default: the `atto1` entry of `links.json`, `https://atto1.myargus.cc`), vehicle name (default `ATTO 1`), the Python with pybyd, which vehicle to read |
+| `ATTO1_BUSY_RETRY_SECONDS` | Optional: the waits before the reader's two retries when BYD answers `code=1008` "Service error" (default `20,60`). Still busy, a timer run logs `BYD busy (1008), skipped` and exits 0 ([docs/byd-collector.md](docs/byd-collector.md)) |
 | `ATTO1_BYD_BASE_URL`, `ATTO1_BYD_COUNTRY` | Optional: the BYD regional node for an account registered outside Australia (default `https://dilinkappoversea-au.byd.auto`, `AU`). A `code=3008` refusal on a new account usually means it has not been signed in to once in the BYD phone app |
 
 ```bash
