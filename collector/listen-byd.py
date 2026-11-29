@@ -16,18 +16,37 @@ reader does.
 
 It never ends by itself: systemd restarts it if it dies, and push.ts exits when it does.
 
+BYD allows one session per account, and a login ends the one before it. The reader logs in on
+every run, which ends this listener's session, so a push that comes after a run is not heard
+(atto/40: both pushes of 29 Nov came within two minutes of a reader login). push.ts writes
+`relogin` on this process's stdin when a run ends, and the listener signs in again to be the
+newest session, holding the collector's file lock (ATTO1_LOCK_FILE) while it does so, so the
+sign-in never lands in the middle of a run. pybyd's own INFO log (decrypt failures, re-auth,
+refused connects) goes to stderr, and a `{"mqtt": {...}}` status line (connection, counts, age of
+the sign-in; never the VIN or a payload) goes to stdout on each connect, sign-in and every few
+minutes, which push.ts puts in its heartbeat.
+
   ATTO1_VIN                       pick this car when the account has several (as read-byd.py)
   ATTO1_BYD_BASE_URL / _COUNTRY   as read-byd.py
   ATTO1_PUSH_REFRESH_SECONDS      how often to renew an expiring sign-in (default 600)
+  ATTO1_PUSH_STATUS_SECONDS       how often to print the status line (default 300)
+  ATTO1_LOCK_FILE                 the collector's lock; held while signing in again
+  ATTO1_PUSH_LOCK_WAIT_SECONDS    how long to wait for it before skipping a sign-in (default 120)
 """
 
 import asyncio
+import fcntl
 import json
+import logging
 import os
 import sys
+import threading
+import time
 import warnings
 
 warnings.filterwarnings("ignore")
+logging.basicConfig(stream=sys.stderr, level=logging.WARNING, format="%(name)s: %(message)s")
+logging.getLogger("pybyd").setLevel(logging.INFO)
 
 from pybyd import BydClient, BydConfig  # noqa: E402
 from pybyd.exceptions import BydAuthenticationError  # noqa: E402
@@ -40,6 +59,8 @@ NEW_ACCOUNT_CODE = "3008"
 
 CHARGING = 1
 REFRESH_SECONDS = float(os.environ.get("ATTO1_PUSH_REFRESH_SECONDS") or 600)
+STATUS_SECONDS = float(os.environ.get("ATTO1_PUSH_STATUS_SECONDS") or 300)
+LOCK_WAIT_SECONDS = float(os.environ.get("ATTO1_PUSH_LOCK_WAIT_SECONDS") or 120)
 
 
 def as_number(value):
@@ -67,6 +88,46 @@ def charging_from(payload):
     return None
 
 
+def say(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def connection_up(client):
+    """Whether pybyd's push connection is up right now: True, False, or None when pybyd's
+    internals do not say (the runtime is not started, or a pybyd release moved them)."""
+    runtime = getattr(client, "_mqtt_runtime", None)
+    probe = getattr(getattr(runtime, "_client", None), "is_connected", None)
+    if not callable(probe):
+        return None
+    try:
+        return bool(probe())
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def take_collector_lock(path, wait_seconds):
+    """Take the collector's file lock (the one its timers' units and runs hold), waiting up to
+    wait_seconds. Returns the open descriptor, or None when it stayed busy."""
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return descriptor
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                os.close(descriptor)
+                return None
+            time.sleep(0.25)
+
+
+def read_commands(loop, queue):
+    """push.ts writes one word per line; `relogin` is the only one this understands."""
+    for line in sys.stdin:
+        if line.strip() == "relogin":
+            loop.call_soon_threadsafe(queue.put_nowait, "relogin")
+
+
 async def main():
     base_url = os.environ.get("ATTO1_BYD_BASE_URL") or AU_BASE_URL
     config = BydConfig.from_env(
@@ -77,20 +138,46 @@ async def main():
     )
     wanted = os.environ.get("ATTO1_VIN")
     chosen = {"vin": None}
+    stats = {"connects": 0, "events": 0, "ours": 0, "signed_in_at": time.monotonic()}
+    holder = {"client": None}
+
+    def emit_status():
+        print(
+            json.dumps(
+                {
+                    "mqtt": {
+                        "connected": connection_up(holder["client"]),
+                        "connects": stats["connects"],
+                        "events": stats["events"],
+                        "ours": stats["ours"],
+                        "login_age_s": int(time.monotonic() - stats["signed_in_at"]),
+                    }
+                }
+            ),
+            flush=True,
+        )
+
+    def on_connect():
+        stats["connects"] += 1
+        say(f"mqtt: connected ({stats['connects']} so far)")
+        emit_status()
 
     def on_push(_event, vin, payload):
+        stats["events"] += 1
         # Before the car is picked, or for another car on the account, a push is not ours.
         if chosen["vin"] is None or vin != chosen["vin"]:
             return
+        stats["ours"] += 1
         charging = charging_from(payload)
         # One line per push for our car, to find out why a charge stop was not heard (atto/20):
         # the charge state only, never the VIN, the position or the payload.
         label = "none" if charging is None else str(charging).lower()
-        print(f"push: charging={label}", file=sys.stderr, flush=True)
+        say(f"push: charging={label}")
         if charging is not None:
             print(json.dumps({"charging": charging}), flush=True)
 
-    async with BydClient(config, on_mqtt_event=on_push) as client:
+    async with BydClient(config, on_mqtt_event=on_push, on_mqtt_connect=on_connect) as client:
+        holder["client"] = client
         try:
             vehicles = await client.get_vehicles()
         except BydAuthenticationError as error:
@@ -105,13 +192,52 @@ async def main():
         if vehicle is None:
             raise SystemExit("the account has no vehicle (is the car authorised to it?)")
         chosen["vin"] = vehicle.vin
-        print("listening for charge pushes", file=sys.stderr, flush=True)
+        stats["signed_in_at"] = time.monotonic()
+        say("listening for charge pushes")
 
-        # pybyd's push connection lives as long as its sign-in. Renewing it restarts the
-        # connection with fresh credentials, so a push is not missed after the session expires.
+        loop = asyncio.get_running_loop()
+        commands = asyncio.Queue()
+        threading.Thread(target=read_commands, args=(loop, commands), daemon=True).start()
+
+        async def sign_in_again():
+            path = os.environ.get("ATTO1_LOCK_FILE")
+            descriptor = None
+            if path:
+                descriptor = await loop.run_in_executor(None, take_collector_lock, path, LOCK_WAIT_SECONDS)
+                if descriptor is None:
+                    say(f"mqtt: sign-in skipped, the collector lock stayed busy for {LOCK_WAIT_SECONDS:g}s")
+                    return
+            try:
+                await client.login()
+                stats["signed_in_at"] = time.monotonic()
+                say("mqtt: signed in again after a run")
+            except BydAuthenticationError as error:
+                say(f"mqtt: sign-in again refused: code={error.code}")
+            except Exception as error:  # noqa: BLE001
+                say(f"mqtt: sign-in again failed: {type(error).__name__}")
+            finally:
+                if descriptor is not None:
+                    os.close(descriptor)
+            emit_status()
+
+        # pybyd's push connection lives as long as its sign-in. A run ends it early (see the top),
+        # which push.ts tells this process; otherwise renew an expiring sign-in on a timer.
+        last_status = time.monotonic()
         while True:
-            await asyncio.sleep(REFRESH_SECONDS)
-            await client.ensure_session()
+            try:
+                command = await asyncio.wait_for(commands.get(), timeout=REFRESH_SECONDS)
+            except asyncio.TimeoutError:
+                command = None
+            if command == "relogin":
+                # Several runs close together need one sign-in, after the last of them.
+                while not commands.empty():
+                    commands.get_nowait()
+                await sign_in_again()
+            else:
+                await client.ensure_session()
+            if time.monotonic() - last_status >= STATUS_SECONDS:
+                last_status = time.monotonic()
+                emit_status()
 
 
 if __name__ == "__main__":

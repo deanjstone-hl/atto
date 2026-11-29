@@ -115,16 +115,31 @@ and the next promotion's install starts it. A listener that ends by itself exits
 counts as a failure and `Restart=always` restarts it. Before atto/26 both exited 1, so a stop left the
 unit `failed` for good and no charge pushes were collected until the owner reset it.
 
-What it logs, so a missed charge stop can be told from a silent channel (atto/20): the listener
-writes one `push: charging=true|false|none` line to the journal for each push for the car (the charge
-state only: no VIN, position or payload; `none` is a push with no charge state), and `push.ts`
-writes `baseline charging=<state>` at start and `listening, last push <n> min ago` (or `no push
-yet`) every 30 minutes.
+What it logs, so a missed charge stop can be told from a silent channel (atto/20, atto/40): the
+listener writes one `push: charging=true|false|none` line to the journal for each push for the car
+(the charge state only: no VIN, position or payload; `none` is a push with no charge state), pybyd's
+own INFO log (decrypt failures, re-authentication, refused connects), and `mqtt: connected (n so
+far)` on each connect. It also prints a `{"mqtt": {...}}` status line (connection up or not,
+connects, pushes seen for any car and for ours, age of the sign-in; no VIN or payload) on each
+connect and sign-in and every five minutes, and `push.ts` writes `baseline charging=<state>` at
+start and, every 30 minutes, `listening, last push <n> min ago` (or `no push yet`) followed by that
+status, e.g. `subscription connected, 2 connects, 7 pushes seen (3 for the car), signed in 4 min
+ago (report 5 min old)`. `STALE` after the report age means the listener has said nothing for over
+15 minutes.
 
-Not verified live: whether a login by the 30-minute reader ends the listener's push connection.
-pybyd's source treats a connection taken over by another login as a refusal it recovers from by
-signing in again, so the worst case is a missed push, which the timer covers. Check on the first
-real charge:
+**One session per account (atto/40).** BYD allows one session per account, and a login ends the
+one before it. The reader logs in on every run (the 30-minute timer, a CarPlay pick-up, a charge
+run), so each run most likely ended the listener's session (the likely cause, not yet confirmed by a
+heard push), and pybyd only signs in again after its own 12-hour timer. On 29 Nov 2026 the stop push (17:32 AEDT) and the start push (17:45) each came
+within two minutes of a reader login (17:30, 17:44) and neither was heard, while the listener's
+TCP connection to BYD's broker stayed up. So `push.ts` now watches `last-run.json` (every run
+saves it as it ends), and when it changes writes `relogin` on the listener's stdin; the listener
+signs in again, taking `atto1-collector.lock` (the path in `ATTO1_LOCK_FILE`, waiting up to
+`ATTO1_PUSH_LOCK_WAIT_SECONDS`, default 120) so the sign-in never lands in the middle of a run.
+`push.ts` logs `a run ended; asking the listener to sign in again`, and the listener
+`mqtt: signed in again after a run`. A push that lands in the seconds between a run's login and
+the listener's is still missed, and the timer covers it. Whether the new sign-in restores the
+pushes is checked on the next real charge:
 
 ```bash
 journalctl --user -u atto1-collector-push.service --since "1 hour ago" --no-pager
