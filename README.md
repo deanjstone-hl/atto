@@ -125,7 +125,7 @@ the position amendment: [ADR-006](docs/decisions/adr-006-read-only-byd-import-vi
 A long-running homelab unit (`atto1-collector-push.service`) listens on BYD's push channel, read-only,
 and runs the collector once when the car starts or stops charging, tagging that reading
 `charge_start` or `charge_stop` (no position), so a charging session has a reading at both ends.
-The same two-minute debounce and bounded retry apply; the 30-minute timer still runs. Runbook:
+The same two-minute debounce and bounded retry apply; the 15-minute timer still runs. Runbook:
 [docs/byd-collector.md](docs/byd-collector.md); the decision: [ADR-006](docs/decisions/adr-006-read-only-byd-import-via-second-account.md),
 Amendment 2. The unit installs with the promotion (`install-homelab.yml`).
 

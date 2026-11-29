@@ -14,7 +14,7 @@ The library is [pyBYD](https://github.com/jkaberg/pyBYD) (MIT).
 
 ## What it is
 
-Every 30 minutes a systemd timer on the homelab runs `collector/run.ts` once:
+every 15 minutes a systemd timer on the homelab runs `collector/run.ts` once:
 
 1. `collector/read-byd.py` signs in as the **second** BYD account (its email is in Secrets Manager as `atto1-byd-username`) with
    pybyd and prints eight values: VIN, model, online flag, the car's timestamp, state of charge,
@@ -50,7 +50,7 @@ collector's token and runs `collector/trigger.ts`. When something is pending, th
   position, which the Worker stores only on a tagged reading;
 - the triggers it covered are acknowledged (`POST /api/collect/ack`) once the run worked.
 
-The 30-minute timer never asks for the position and never tags. A connect and a disconnect
+The 15-minute timer never asks for the position and never tags. A connect and a disconnect
 are never folded into one run (a trip is paired from the connect reading): each event gets its
 own run, oldest first, and repeats of the same event at the head of the queue share one. No run
 starts within two minutes of the end of the last one (`last-run.json` in the state directory
@@ -86,7 +86,7 @@ night's 21.6 kWh charge was dropped. Now:
 ## Charge start and stop (atto/8)
 
 A third trigger runs the same collector when the car starts or stops charging, so a charging
-session has a reading at both ends instead of up to 30 minutes late. `atto1-collector-push.service`
+session has a reading at both ends instead of up to 15 minutes late. `atto1-collector-push.service`
 is a long-running unit (not a timer) that starts `collector/push.ts`, which supervises
 `collector/listen-byd.py`:
 
@@ -122,13 +122,13 @@ own INFO log (decrypt failures, re-authentication, refused connects), and `mqtt:
 far)` on each connect. It also prints a `{"mqtt": {...}}` status line (connection up or not,
 connects, pushes seen for any car and for ours, age of the sign-in; no VIN or payload) on each
 connect and sign-in and every five minutes, and `push.ts` writes `baseline charging=<state>` at
-start and, every 30 minutes, `listening, last push <n> min ago` (or `no push yet`) followed by that
+start and, every 15 minutes, `listening, last push <n> min ago` (or `no push yet`) followed by that
 status, e.g. `subscription connected, 2 connects, 7 pushes seen (3 for the car), signed in 4 min
 ago (report 5 min old)`. `STALE` after the report age means the listener has said nothing for over
 15 minutes.
 
 **One session per account (atto/40).** BYD allows one session per account, and a login ends the
-one before it. The reader logs in on every run (the 30-minute timer, a CarPlay pick-up, a charge
+one before it. The reader logs in on every run (the 15-minute timer, a CarPlay pick-up, a charge
 run), so each run most likely ended the listener's session (the likely cause, not yet confirmed by a
 heard push), and pybyd only signs in again after its own 12-hour timer. On 29 Nov 2026 the stop push (17:32 AEDT) and the start push (17:45) each came
 within two minutes of a reader login (17:30, 17:44) and neither was heard, while the listener's
@@ -293,11 +293,11 @@ A login with the second account does not sign the phone app out.
 | `BYD refused the realtime read with code 1001` (`BydEndpointNotSupportedError`) | The second account is a guest of the car (shared through Family and friends). Since 12 Nov 2026 BYD answers 1001 to a guest on every request that reaches the car unless the request declares the account as a guest; pybyd 0.0.80 and later do ([pyBYD#81](https://github.com/jkaberg/pyBYD/pull/81)), 0.0.79 does not. Fix: the venv must be on the pinned version, so re-run `scripts/owner-steps/77.sh` from `origin/deploy` (it rebuilds the venv with `uv venv --clear`). If the venv is already on 0.0.80 or later and 1001 persists, the cause is something else (an unsupported model or region, or a grant without live vehicle data): run `read-byd.py --audit` with the owner's approval and read the granted scopes. |
 | `the account has no vehicle` | The ATTO 1 is not authorised to the second account (BYD app > Authorisation management). |
 | The dashboard shows an old reading while the collector logs `sent ...` | Two vehicle rows: before [atto/5](https://github.com/deanjstone/atto/issues/5) the Worker made a second vehicle (with the VIN) beside one added by hand, and the dashboard showed the oldest. The Worker now attaches to the only vehicle without a VIN and the dashboard shows the vehicle with the latest reading. To merge two rows already there: `bash scripts/owner-steps/5.sh --dry-run`, then without `--dry-run` (it checks D1 before and after). |
-| `the car sent no charge or range` | The car is offline or asleep; the run sends nothing and tries again in 30 minutes. |
+| `the car sent no charge or range` | The car is offline or asleep; the run sends nothing and tries again in 15 minutes. |
 | `the Worker answered 302` | Access redirected the request: the service token is wrong, expired, or not in the `ingest` policy. |
 | `the Worker answered 401` / `403` | `INGEST_*` are not set in the deployed Worker / the token is not the named one. |
 | `atto1-collector-push: the listener ended (...)` | The BYD sign-in was refused or the connection died; the unit starts it again in five minutes. `BYD login refused with code 3008` above it: see the 3008 row. |
-| `atto1-collector-push: charge_start run failed (n of 3)` | The collector run for that event failed; the line carries the reader's last stderr line. After three it gives up on that event and the 30-minute timer records the charge. |
+| `atto1-collector-push: charge_start run failed (n of 3)` | The collector run for that event failed; the line carries the reader's last stderr line. After three it gives up on that event and the 15-minute timer records the charge. |
 | `atto1-collector-trigger: ... waiting` | A trigger is pending but the last run was under two minutes ago (either timer); it is picked up on a later tick. |
 | `atto1-collector-trigger: the Worker answered 302 / 401 / 403 to the pending list` | The collector's token is not admitted (302), the Worker has no `INGEST_*` (401), or the token is not the collector's (403). Same causes as the ingest row above. |
 | `atto1-collector-trigger: Command failed: ... (killed by SIGTERM)` | The reader ran past its 120 s timeout. The triggers stay pending and are retried (up to three runs each). The reader's stderr follows in the same line; the cause on the BYD side may be a slow position read while the car is moving. |
