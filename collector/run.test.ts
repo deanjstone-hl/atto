@@ -205,8 +205,84 @@ describe('runOnce', () => {
   })
 })
 
+// atto/40: the 29 Nov 2026 charge, replayed from the homelab journal (times are the readings' own,
+// UTC). It was reported as closed with no session posted; the 17:34 AEDT CarPlay run did post it
+// ("and a 5.18 kWh charging session"), so this pins that the polls above close into exactly one
+// session at the first not-charging poll, and that later parked polls and the next charge neither
+// repeat it nor lose it. A characterization test: it passes on the code as it stood.
+describe('runOnce replaying the 29 Nov 2026 charge (atto/40)', () => {
+  const polls: Array<{ at: string; soc: number; range: number; odometer: number; charging: boolean; event?: 'carplay_connect' | 'carplay_disconnect' }> = [
+    { at: '2026-11-29T03:15:21.000Z', soc: 21, range: 66, odometer: 4932, charging: true },
+    { at: '2026-11-29T04:00:30.000Z', soc: 24, range: 74, odometer: 4932, charging: true },
+    { at: '2026-11-29T05:00:30.000Z', soc: 27, range: 85, odometer: 4932, charging: true },
+    { at: '2026-11-29T06:01:05.000Z', soc: 31, range: 96, odometer: 4932, charging: true },
+    { at: '2026-11-29T06:30:25.000Z', soc: 33, range: 101, odometer: 4932, charging: true },
+    { at: '2026-11-29T06:34:09.000Z', soc: 33, range: 98, odometer: 4933, charging: false, event: 'carplay_connect' },
+    { at: '2026-11-29T06:37:10.000Z', soc: 32, range: 100, odometer: 4934, charging: false, event: 'carplay_disconnect' },
+    { at: '2026-11-29T06:40:15.000Z', soc: 32, range: 97, odometer: 4934, charging: false, event: 'carplay_connect' },
+    { at: '2026-11-29T06:44:08.000Z', soc: 31, range: 96, odometer: 4936, charging: false, event: 'carplay_disconnect' },
+    { at: '2026-11-29T07:00:20.000Z', soc: 32, range: 99, odometer: 4936, charging: true },
+  ]
+
+  async function replay() {
+    let state: SessionState = emptyState()
+    const sent: Array<Record<string, unknown>> = []
+    for (const poll of polls) {
+      const { deps } = setup({
+        readCar: async () =>
+          reading({ observed_at: poll.at, soc_pct: poll.soc, range_km: poll.range, odometer_km: poll.odometer, charge_state: poll.charging ? 1 : 0 }),
+        loadState: async () => state,
+        saveState: async (next) => {
+          state = next
+        },
+        post: async (payload) => {
+          sent.push(payload)
+          return { status: 201 }
+        },
+        config: { nickname: 'ATTO 1', batteryKwh: 43.2 },
+      })
+      await runOnce(deps, poll.event === undefined ? {} : { event: poll.event })
+    }
+    return { sent, state }
+  }
+
+  it('posts one session for the charge, at the first poll that no longer sees it charging', async () => {
+    const { sent } = await replay()
+    const sessions = sent.filter((payload) => payload.charging_session !== undefined)
+    expect(sessions).toHaveLength(1)
+    expect(sessions[0]).toMatchObject({
+      observation: { observed_at: '2026-11-29T06:34:09.000Z', trigger_event: 'carplay_connect' },
+      charging_session: {
+        started_at: '2026-11-29T03:15:21.000Z',
+        ended_at: '2026-11-29T06:34:09.000Z',
+        energy_kwh: 5.18,
+        charger_type: 'ac_home',
+        start_soc_pct: 21,
+        end_soc_pct: 33,
+        odometer_km: 4932,
+      },
+    })
+  })
+
+  it('posts every poll, and no second session while the car is parked and not charging', async () => {
+    const { sent } = await replay()
+    expect(sent).toHaveLength(polls.length)
+    const afterClose = sent.slice(6, 9)
+    for (const payload of afterClose) {
+      expect(payload.charging_session).toBeUndefined()
+      expect(payload.open_charging_session).toBeUndefined()
+    }
+  })
+
+  it('opens the next charge from the 18:00 AEDT poll, with the first charge fully closed', async () => {
+    const { sent, state } = await replay()
+    expect(state.open).toMatchObject({ startedAt: '2026-11-29T07:00:20.000Z', startSoc: 32 })
+    expect(sent.at(-1)).toMatchObject({ open_charging_session: { started_at: '2026-11-29T07:00:20.000Z', start_soc_pct: 32 } })
+  })
+})
+
 describe('runOnce for a triggered run (atto/6)', () => {
-  const located = (overrides: Partial<Reading> = {}) => reading({ latitude: 0.5, longitude: -0.5, ...overrides })
+  const located =(overrides: Partial<Reading> = {}) => reading({ latitude: 0.5, longitude: -0.5, ...overrides })
 
   it('asks the reader for the position, tags the reading and sends both', async () => {
     const readCar = vi.fn(async (_withLocation: boolean) => located())
