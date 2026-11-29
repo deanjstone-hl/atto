@@ -27,6 +27,18 @@ export type RunDeps = {
   log: (message: string) => void
 }
 
+// The reader's exit code for "BYD answered 1008 three times running" (read-byd.py, EX_TEMPFAIL).
+export const BUSY_EXIT_CODE = 75
+
+// BYD's realtime endpoint was busy for every read the reader tried (atto/39). Not a fault in the
+// collector or the account, and nothing was read.
+export class BydBusyError extends Error {
+  constructor() {
+    super('BYD busy (1008): the realtime read was refused after its retries; nothing was recorded')
+    this.name = 'BydBusyError'
+  }
+}
+
 export type RunOptions = {
   // The event that triggered this run. Set, the reading is tagged with it, and a CarPlay one
   // also carries the car's position (a charge or manual one does not); unset (the timer), it
@@ -36,7 +48,18 @@ export type RunOptions = {
 
 export async function runOnce(deps: RunDeps, options: RunOptions = {}): Promise<void> {
   const { event } = options
-  const reading = await deps.readCar(isCarplayEvent(event))
+  let reading: Reading
+  try {
+    reading = await deps.readCar(isCarplayEvent(event))
+  } catch (error) {
+    // A timer run just waits for the next timer, state untouched, so the unit does not go failed.
+    // An event run (a trigger, a charge push) still fails: its caller retries on failure (atto/16).
+    if (error instanceof BydBusyError && event === undefined) {
+      deps.log('BYD busy (1008), skipped')
+      return
+    }
+    throw error
+  }
   const state = await deps.loadState()
 
   // A placeholder reading (atto/20) posts nothing and leaves the open session as it is; the run
@@ -149,6 +172,7 @@ const VIN_PATTERN = /\b[A-HJ-NPR-Z0-9]{17}\b/g
 // shows why a run failed (atto/16), minus the credentials and any VIN, and bounded.
 export function explainReadFailure(error: unknown, secrets: { username: string; password: string }): Error {
   if (!(error instanceof Error)) return new Error(String(error))
+  if ((error as { code?: unknown }).code === BUSY_EXIT_CODE) return new BydBusyError()
   const { killed, signal, code, stderr } = error as Error & {
     killed?: boolean
     signal?: string | null
@@ -180,7 +204,8 @@ async function readCar(
   try {
     const { stdout } = await run(python, args, {
       env: { ...env, BYD_USERNAME: username, BYD_PASSWORD: password },
-      timeout: 120_000,
+      // 80 s of 1008 backoff (read-byd.py) plus a sign-in and the reads; under the timer unit's 180 s.
+      timeout: 150_000,
     })
     return parseReading(JSON.parse(stdout))
   } catch (error) {

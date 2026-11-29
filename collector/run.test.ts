@@ -3,7 +3,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { Reading } from './map.ts'
-import { eventFromArguments, explainReadFailure, fileStateStore, postIngest, runOnce, type RunDeps } from './run.ts'
+import {
+  BydBusyError,
+  eventFromArguments,
+  explainReadFailure,
+  fileStateStore,
+  postIngest,
+  runOnce,
+  type RunDeps,
+} from './run.ts'
 import { emptyState, type SessionState } from './sessions.ts'
 
 const reading = (overrides: Partial<Reading> = {}): Reading => ({
@@ -159,6 +167,48 @@ describe('runOnce', () => {
 
   // atto/20: the 08:30 run on 24 Nov 2026 sent 0% / 0 km / odometer 0 with no timestamp, closed
   // the open session at 0% and dropped the night's charge.
+  // atto/39: BYD answered code 1008 "Service error" three times running; the reader exits 75 and
+  // run.ts raises BydBusyError. A timer run skips the poll quietly (exit 0, state untouched); a run
+  // an event started still fails, because the trigger pick-up and the push listener retry on failure.
+  describe('a busy BYD (code 1008)', () => {
+    const open: SessionState = {
+      lastAt: '2026-11-29T03:00:00.000Z',
+      open: { startedAt: '2026-11-29T02:00:00.000Z', startSoc: 40, lastAt: '2026-11-29T03:00:00.000Z', lastSoc: 60, odometerKm: 3447 },
+    }
+    const busy = async (): Promise<Reading> => {
+      throw new BydBusyError()
+    }
+
+    it('skips a timer run: logs it, posts nothing, never touches the state, and resolves', async () => {
+      const log = vi.fn()
+      const post = vi.fn(async () => ({ status: 201 }))
+      const loadState = vi.fn(async () => open)
+      const saveState = vi.fn(async () => undefined)
+      const { deps } = setup({ readCar: busy, post, log, loadState, saveState }, open)
+      await expect(runOnce(deps)).resolves.toBeUndefined()
+      expect(log).toHaveBeenCalledWith('BYD busy (1008), skipped')
+      expect(post).not.toHaveBeenCalled()
+      expect(loadState).not.toHaveBeenCalled()
+      expect(saveState).not.toHaveBeenCalled()
+    })
+
+    it.each(['charge_start', 'charge_stop', 'manual', 'carplay_connect'] as const)(
+      'still fails a %s run, so the caller retries it',
+      async (event) => {
+        const post = vi.fn(async () => ({ status: 201 }))
+        const { deps, saved } = setup({ readCar: busy, post }, open)
+        await expect(runOnce(deps, { event })).rejects.toBeInstanceOf(BydBusyError)
+        expect(post).not.toHaveBeenCalled()
+        expect(saved()).toBeNull()
+      },
+    )
+
+    it('lets any other read failure through, timer run or not', async () => {
+      const { deps } = setup({ readCar: async () => Promise.reject(new Error('BYD login failed: code=3002')) })
+      await expect(runOnce(deps)).rejects.toThrow('BYD login failed')
+    })
+  })
+
   describe('an empty reading', () => {
     const open: SessionState = {
       lastAt: '2026-11-06T21:30:00.000Z',
@@ -429,6 +479,21 @@ describe('explainReadFailure', () => {
     expect(message).not.toContain(secrets.password)
     expect(message).not.toContain('LC0CE4CB5S0123456')
     expect(message.length).toBeLessThan(1500)
+  })
+
+  it('turns the reader\'s exit 75 (BYD busy) into a BydBusyError, whatever its stderr says', () => {
+    const error = Object.assign(new Error('Command failed: python read-byd.py'), {
+      killed: false,
+      signal: null,
+      code: 75,
+      stderr: 'BYD busy (1008), skipped\n',
+    })
+    expect(explainReadFailure(error, secrets)).toBeInstanceOf(BydBusyError)
+  })
+
+  it('does not call another exit code busy', () => {
+    const error = Object.assign(new Error('Command failed'), { code: 1, stderr: 'BYD busy (1008)' })
+    expect(explainReadFailure(error, secrets)).not.toBeInstanceOf(BydBusyError)
   })
 
   it('passes something that is not an exec failure through unchanged', () => {

@@ -65,9 +65,24 @@ value. A failed run leaves its triggers pending and counts the attempt (`trigger
 in the state directory), so a later tick tries again; after three failed runs the trigger is
 acknowledged, so a broken login is tried three times, not once a minute until the Worker stops
 listing it. A failure's journal line names how the reader ended (exit code or kill signal, for
-example `killed by SIGTERM` at the 120 s timeout) and its stderr, with credentials and any VIN
+example `killed by SIGTERM` at the 150 s timeout) and its stderr, with credentials and any VIN
 removed. The promotion installs the trigger units (`install-homelab.yml`, below); the full order of owner
 steps is in [carplay-shortcut.md](carplay-shortcut.md).
+
+## A busy BYD, code 1008 (atto/39)
+
+BYD's realtime endpoint sometimes refuses with `code=1008` "Service error" (pybyd's
+`BydServiceBusyError`). It clears on its own, so it is not a failed run:
+
+- `read-byd.py` retries the realtime read twice, after 20 s and then 60 s (`ATTO1_BUSY_RETRY_SECONDS`,
+  default `20,60`), logging `BYD busy (1008), retrying in N s` to stderr. Still busy, it prints
+  `BYD busy (1008), skipped` and exits 75 with nothing on stdout; the reader's timeout is 150 s to fit the
+  backoff;
+- `run.ts` turns exit 75 into `BydBusyError`. A **timer** run logs `BYD busy (1008), skipped` and exits 0:
+  nothing is posted, `state.json` is untouched (an open charge survives) and the unit does not go `failed`;
+  the next timer reads again;
+- a run an **event** started (a trigger, a charge push) still fails on busy: its caller's bounded retry
+  (atto/16) depends on it, and a trigger must not be acknowledged without a reading.
 
 ## An empty reading (atto/20)
 
@@ -306,9 +321,10 @@ A login with the second account does not sign the phone app out.
 | `the Worker answered 401` / `403` | `INGEST_*` are not set in the deployed Worker / the token is not the named one. |
 | `atto1-collector-push: the listener ended (...)` | The BYD sign-in was refused or the connection died; the unit starts it again in five minutes. `BYD login refused with code 3008` above it: see the 3008 row. |
 | `atto1-collector-push: charge_start run failed (n of 3)` | The collector run for that event failed; the line carries the reader's last stderr line. After three it gives up on that event and the 15-minute timer records the charge. |
+| `atto1-collector: BYD busy (1008), skipped` | BYD's realtime endpoint answered 1008 three times running (atto/39). Not a failure: the unit ends `succeeded`, `state.json` is untouched and the next timer reads again. If it persists for hours, check BYD's service status. |
 | `atto1-collector-trigger: ... waiting` | A trigger is pending but the last run was under two minutes ago (either timer); it is picked up on a later tick. |
 | `atto1-collector-trigger: the Worker answered 302 / 401 / 403 to the pending list` | The collector's token is not admitted (302), the Worker has no `INGEST_*` (401), or the token is not the collector's (403). Same causes as the ingest row above. |
-| `atto1-collector-trigger: Command failed: ... (killed by SIGTERM)` | The reader ran past its 120 s timeout. The triggers stay pending and are retried (up to three runs each). The reader's stderr follows in the same line; the cause on the BYD side may be a slow position read while the car is moving. |
+| `atto1-collector-trigger: Command failed: ... (killed by SIGTERM)` | The reader ran past its 150 s timeout. The triggers stay pending and are retried (up to three runs each). The reader's stderr follows in the same line; the cause on the BYD side may be a slow position read while the car is moving. |
 | `atto1-collector-trigger: giving up on N trigger(s) after 3 failed runs` | Three runs in a row failed for those triggers; they are acknowledged and no reading was recorded for them. Read the lines above for the cause. |
 | `no position` after `tagged carplay_...` | The GPS read failed, the car was asleep, or BYD answered 0, 0 (its no-fix placeholder, never stored as a position, atto/21); the tagged reading was stored without a position and the trip shows `unknown`. |
 | `the state file ... is not valid JSON` | Delete `~/.local/state/atto1-collector/state.json`; the next poll starts fresh (an open charge is lost). |
