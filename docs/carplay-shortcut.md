@@ -127,6 +127,40 @@ events), and a trigger waiting longer than 30 minutes is dropped. Check it: afte
 homelab within two minutes, `journalctl --user -u atto1-collector.service -n 20 --no-pager` ends
 `tagged manual` (and no `position` text).
 
+## The Scriptable widget (atto/50)
+
+A home-screen widget that shows the charge without waking the car.
+Its script is [scriptable/atto-charge-widget.js](scriptable/atto-charge-widget.js).
+
+- **Refresh** calls `GET /api/collect/peek` with the same phone token. It answers the same fields
+  as a `manual` check (`soc_pct`, `range_km`, `charging`, `charge_started_at`,
+  `charge_energy_kwh`, `read_at`, never a position), reads the latest stored reading and files
+  **no** trigger. iOS refreshes the widget on its own schedule, so a `manual` refresh would wake
+  the car's telematics every time.
+- **A tap** on the widget opens the Charge check Shortcut (`shortcuts://run-shortcut?name=Charge%20check`),
+  which files a `manual` trigger as described above. A tap is the only thing that wakes the car.
+
+Build it (owner steps, after the Charge check Shortcut works):
+
+1. In Scriptable, create a script named `atto1 charge` and paste in the file's contents.
+2. Store the token in the Scriptable Keychain, once, from the Scriptable console. The values are
+   the Client ID and Secret of the Bitwarden item `atto1 CarPlay trigger (Access service token)`;
+   do not put them in the script or in a chat:
+
+   ```js
+   Keychain.set("atto1-client-id", "<Client ID>")
+   Keychain.set("atto1-client-secret", "<Client Secret>")
+   ```
+
+3. Run the script once. It previews the widget; then long-press the Home Screen, add a Scriptable
+   widget, and pick `atto1 charge`.
+
+The `peek` path is live only after the promotion that ships it. Until then the widget shows
+"No answer from atto1; will retry".
+
+Check it: after a widget refresh, on the homelab, `journalctl --user -u atto1-collector.service -n 20 --no-pager`
+has no new `tagged manual` line. A tap on the widget adds one within about a minute.
+
 ## Check it worked
 
 Tap the automation's **Run** once, or connect to CarPlay, then on the homelab within two minutes:
