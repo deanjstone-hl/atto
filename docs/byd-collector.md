@@ -109,7 +109,9 @@ is a long-running unit (not a timer) that starts `collector/push.ts`, which supe
 
 The promotion installs the unit (`install-homelab.yml`, below), so the Worker already accepts the
 tags when it starts. The listener does not retry a refused login in a loop: the unit waits five
-minutes between starts and stops after five in an hour. To start it again after fixing the cause:
+minutes between starts and stops after five in an hour. Each promotion's install resets a `failed`
+listener and starts it again (atto/31), so a refused login gets at most five more starts per
+promotion. To start it by hand after fixing the cause, without waiting for a promotion:
 `systemctl --user reset-failed atto1-collector-push.service && systemctl --user start atto1-collector-push.service`.
 To turn it off: `systemctl --user disable --now atto1-collector-push.service`.
 
@@ -255,10 +257,12 @@ The units run `collector/*.ts` from the checkout `~/repos/atto`, not from a runn
 4. links **every** `.service` and `.timer` in `collector/systemd` into `~/.config/systemd/user`
    (a new unit needs no other step), copies the drop-in to each service but the collector's own,
    and runs `daemon-reload`;
-5. enables every unit with an `[Install]` section: timers are enabled and started, the listener
-   is started when stopped and restarted when anything under `collector/` changed. It never starts
-   a one-shot service (a run reads the car) and leaves a `failed` listener as it is, with a
-   warning: `reset-failed` is the owner's call after BYD refuses a login.
+5. enables every unit with an `[Install]` section: timers are enabled and started, and the listener
+   is brought up whatever its state (atto/31): a `failed` one is `reset-failed` and started, a
+   stopped one is started, and an active one is restarted when anything under `collector/` changed.
+   It never starts a one-shot service (a run reads the car);
+6. checks that the listener is `active` after a short settle and fails the install if it is not,
+   so a listener that stays down shows as a red `install-homelab` run.
 
 Check it after a promotion: `gh run list --workflow install-homelab.yml --limit 1` and
 `git -C ~/repos/atto rev-parse HEAD` against `git rev-parse origin/deploy`. Preview by hand, from a
