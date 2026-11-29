@@ -14,7 +14,7 @@
 #      whatever is at that path, so a re-run over a venv a failed run left behind is safe.
 #   2. Links the service and timer from ~/repos/atto/collector/systemd into
 #      ~/.config/systemd/user, and writes a drop-in with ATTO1_PYTHON and ATTO1_BATTERY_KWH.
-#   3. Reloads the user manager and enables atto1-collector.timer (every 30 minutes).
+#   3. Reloads the user manager and enables atto1-collector.timer (every 15 minutes).
 # It handles no secret. Do these first, in the web UIs (docs/byd-collector.md, steps 1-3):
 # the Access service token, the four Bitwarden Secrets Manager secrets, and the
 # INGEST_* values in wrangler.jsonc promoted to production.

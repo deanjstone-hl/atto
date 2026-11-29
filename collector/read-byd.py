@@ -5,7 +5,7 @@ Read-only. It calls three pybyd methods, get_vehicles, get_vehicle_realtime and,
 --with-location, the client's GPS read, and nothing else: no command method, no control PIN, no MQTT
 push. It prints a fixed handful of fields, so doors and tyres never leave this process. The
 position is read and printed only when the run was triggered from the phone's CarPlay connect
-or disconnect (atto/6, the ADR-006 amendment); the 30-minute timer never asks for it.
+or disconnect (atto/6, the ADR-006 amendment); the 15-minute timer never asks for it.
 
 Credentials come from BYD_USERNAME and BYD_PASSWORD in the environment (run.ts sets them
 for this one child); they are never printed. Use the second account (`atto1-byd-username`), not

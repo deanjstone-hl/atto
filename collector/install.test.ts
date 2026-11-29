@@ -179,8 +179,8 @@ describe('the shipped units', () => {
     expect(live(service)).not.toMatch(/PASSWORD|SECRET=|CLIENT_ID=|BYD_USERNAME/)
   })
 
-  it('polls every 30 minutes, no faster', () => {
-    expect(live(timer)).toMatch(/OnCalendar=\*:00,30/)
+  it('polls every 15 minutes, no faster (owner, 29 Nov 2026)', () => {
+    expect(live(timer)).toMatch(/OnCalendar=\*:00\/15$/m)
     expect(live(timer)).toMatch(/WantedBy=timers.target/)
   })
 })

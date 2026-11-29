@@ -194,6 +194,13 @@ describe('scripts/install-homelab.sh', () => {
     expect(result.calls).toContain(`--user restart ${listener}`)
   })
 
+  it('restarts the collector timer when a unit changed, so a new poll interval takes effect', () => {
+    const world = makeWorld({ unitsChanged: true })
+    const result = run(world, [], { STUB_ACTIVE: 'active' })
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.calls).toContain('--user restart atto1-collector.timer')
+  })
+
   it('leaves the running listener alone when nothing under collector/ changed', () => {
     const world = makeWorld({ collectorChanged: false })
     const result = run(world, [], { STUB_ACTIVE: 'active' })

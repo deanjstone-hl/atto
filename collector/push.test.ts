@@ -299,7 +299,7 @@ describe('describeStatus', () => {
   })
 })
 
-// atto/40: BYD allows one session per account, so each reader login (the 30-minute timer, a CarPlay
+// atto/40: BYD allows one session per account, so each reader login (the 15-minute timer, a CarPlay
 // pick-up, a charge run) ends the listener's session; both 29 Nov pushes came within two minutes of
 // a reader login and neither was heard. The listener signs in again after every run.
 describe('the relogin watcher', () => {

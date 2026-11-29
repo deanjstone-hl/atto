@@ -1,10 +1,12 @@
-# Every 30 minutes (ADR-006). Each run wakes the car's telematics unit, so this is a
-# battery trade-off: do not shorten it without a reason.
+# Every 15 minutes (ADR-006, Amendment 3: the owner chose 15 minutes on 29 Nov 2026, 18:05 AEDT).
+# Each run wakes the car's telematics unit, so this is a battery trade-off: twice the wake-ups
+# of the old 30-minute poll while parked (12 V drain), and more BYD `1008 service busy`
+# refusals are possible. atto/39 retries those. Do not shorten it further without a reason.
 [Unit]
-Description=atto1 BYD collector, every 30 minutes
+Description=atto1 BYD collector, every 15 minutes
 
 [Timer]
-OnCalendar=*:00,30
+OnCalendar=*:00/15
 RandomizedDelaySec=60
 Persistent=false
 
