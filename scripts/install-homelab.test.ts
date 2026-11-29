@@ -93,23 +93,10 @@ function makeWorld(options: { unitsChanged?: boolean; extraUnit?: boolean; colle
   write(join(home, '.local/share/fnm/aliases/default/bin/node'), '#!/bin/sh\nexit 0\n', 0o755)
   const bin = join(home, 'stub-bin')
   const systemctlLog = join(base, 'systemctl.log')
-  // is-active answers from $STUB_ACTIVE (default `active`) until a reset-failed, after which it
-  // answers from $STUB_AFTER_RESET (default `active`); everything else succeeds and is logged.
+  // is-active answers from $STUB_ACTIVE (default `active`); everything else succeeds and is logged.
   write(
     join(bin, 'systemctl'),
-    [
-      '#!/bin/sh',
-      `echo "$*" >> "${systemctlLog}"`,
-      'case "$*" in',
-      `  *reset-failed*|*" start "*|*" restart "*) touch "${systemctlLog}.reset";;`,
-      '  *is-active*)',
-      `    if [ -f "${systemctlLog}.reset" ]; then state="\${STUB_AFTER_RESET:-active}"; else state="\${STUB_ACTIVE:-active}"; fi`,
-      '    echo "$state"; [ "$state" = active ];;',
-      '  *is-enabled*) echo enabled;;',
-      'esac',
-      'exit 0',
-      '',
-    ].join('\n'),
+    `#!/bin/sh\necho "$*" >> "${systemctlLog}"\ncase "$*" in\n  *is-active*) echo "\${STUB_ACTIVE:-active}"; [ "\${STUB_ACTIVE:-active}" = active ];;\n  *is-enabled*) echo enabled;;\nesac\nexit 0\n`,
     0o755,
   )
   return { home, bin, workspace, host, promoted, before, unitDir, systemctlLog }
@@ -124,7 +111,6 @@ function run(world: World, args: string[] = [], env: Record<string, string> = {}
       HOME: world.home,
       ATTO1_REPO: world.host,
       ARGUS_DEPLOY_LOCK: 'off',
-      ATTO1_LISTENER_SETTLE_SECONDS: '0',
       ...gitEnv,
       ...env,
     },
@@ -231,30 +217,13 @@ describe('scripts/install-homelab.sh', () => {
     expect(result.calls).toContain(`--user start ${listener}`)
   })
 
-  // atto/31: a listener left `failed` before a fix (atto/26) stayed down through every promotion,
-  // so the install resets it and starts it whatever state it is in.
-  it('resets a failed listener and starts it', () => {
+  // docs/byd-collector.md: a login BYD keeps refusing stays down until the owner resets it.
+  it('does not reset or restart a failed listener, and says so', () => {
     const world = makeWorld()
     const result = run(world, [], { STUB_ACTIVE: 'failed' })
-    expect(result.status, result.stderr).toBe(0)
-    const reset = result.calls.indexOf(`--user reset-failed ${listener}`)
-    expect(reset).toBeGreaterThanOrEqual(0)
-    expect(result.calls.indexOf(`--user start ${listener}`)).toBeGreaterThan(reset)
-  })
-
-  // atto/31: the install must not report success while the listener is down.
-  it('fails the install when the listener is still not active after the start', () => {
-    const world = makeWorld()
-    const result = run(world, [], { STUB_ACTIVE: 'failed', STUB_AFTER_RESET: 'failed' })
-    expect(result.status).toBe(1)
-    expect(result.stderr).toMatch(new RegExp(`FAILED: ${listener} is failed, not active`))
-  })
-
-  it('leaves a running listener alone on a reset-failed, and does not reset it', () => {
-    const world = makeWorld({ collectorChanged: false })
-    const result = run(world, [], { STUB_ACTIVE: 'active' })
     expect(result.status).toBe(0)
-    expect(result.calls.filter((call) => call.includes('reset-failed'))).toEqual([])
+    expect(result.calls.filter((call) => /reset-failed|restart|start /.test(call) && call.includes(listener))).toEqual([])
+    expect(`${result.stdout}${result.stderr}`).toMatch(new RegExp(`${listener}.*failed`))
   })
 
   it('is idempotent: a second run on the same SHA changes nothing and restarts nothing', () => {
@@ -336,7 +305,7 @@ describe('scripts/install-homelab.sh', () => {
       .split('\n')
       .filter((line) => !line.trim().startsWith('#') && !line.includes('echo'))
       .join('\n')
-    expect(code).not.toMatch(/promote\.sh|git push|workflow run|\bbws\b|\bwrangler\b/)
+    expect(code).not.toMatch(/promote\.sh|git push|workflow run|\bbws\b|\bwrangler\b|reset-failed/)
   })
 })
 
