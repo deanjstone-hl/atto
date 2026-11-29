@@ -2,14 +2,14 @@
 // it up. It starts collector/listen-byd.py, which prints {"charging": bool} whenever the BYD
 // cloud pushes a charge state, and turns a change of that state into charge_start or
 // charge_stop. Each runs the collector once (collector/run.ts --event ...), so a charging
-// session has a reading within seconds of each end instead of up to 30 minutes after.
+// session has a reading within seconds of each end instead of up to 15 minutes after.
 //
 // Debounce: as for the CarPlay pick-up, no run starts within two minutes of the end of the last
-// one, from any of the three triggers (the 30-minute timer, the pick-up and this). An event that
+// one, from any of the three triggers (the 15-minute timer, the pick-up and this). An event that
 // arrives inside that window waits and runs when it is over, in order, one run per event.
 //
 // A run that fails is tried again, up to MAX_ATTEMPTS runs, then given up on and logged; the
-// 30-minute timer carries on regardless and still brackets the session, as before.
+// 15-minute timer carries on regardless and still brackets the session, as before.
 //
 // The first state seen is a baseline, not an event. The baseline is seeded at start from the
 // collector's own state (an open session means the car was charging), so a charge that is
@@ -88,7 +88,7 @@ export const lockPath = (env: NodeJS.ProcessEnv): string =>
   join(env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 0}`, 'atto1-collector.lock')
 
 // BYD allows one session per account, and a login ends the one before it. The reader logs in on
-// every run (the 30-minute timer, a CarPlay pick-up, a charge run), which ends the listener's
+// every run (the 15-minute timer, a CarPlay pick-up, a charge run), which ends the listener's
 // session: both pushes of 29 Nov came within two minutes of a reader login and neither was heard
 // (atto/40). Every run ends by saving last-run.json, so a change there means a reader login has
 // just ended and the listener should sign in again to be the newest session. The first time
