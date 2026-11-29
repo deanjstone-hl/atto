@@ -154,13 +154,14 @@ export function validateRangeObservation(
   if ((isPresent(input.latitude) || isPresent(input.longitude)) && !isPresent(input.trigger_event)) {
     errors.latitude ??= 'Only a triggered reading carries a position'
   }
-  // A charge run (atto/8) never reads the car's position, so one that arrives with it is refused.
+  // A charge run (atto/8) and a manual charge check (atto/43) never read the car's position, so
+  // one that arrives with either is refused.
   if (
     (isPresent(input.latitude) || isPresent(input.longitude)) &&
     typeof input.trigger_event === 'string' &&
-    input.trigger_event.startsWith('charge_')
+    (input.trigger_event.startsWith('charge_') || input.trigger_event === 'manual')
   ) {
-    errors.latitude ??= 'A charge reading carries no position'
+    errors.latitude ??= `A ${input.trigger_event === 'manual' ? 'manual' : 'charge'} reading carries no position`
   }
   return errors
 }

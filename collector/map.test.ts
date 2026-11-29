@@ -152,6 +152,13 @@ describe('toObservation for a triggered run (atto/6)', () => {
     expect(toObservation(reading({ latitude: 10, longitude: 0 }), 'carplay_connect')).toMatchObject({ latitude: 10, longitude: 0 })
   })
 
+  it('tags a manual charge check and never sends a position, whatever the reading holds (atto/43)', () => {
+    const observation = toObservation(located, 'manual')
+    expect(observation).toMatchObject({ trigger_event: 'manual', soc_pct: 53 })
+    expect(observation).not.toHaveProperty('latitude')
+    expect(observation).not.toHaveProperty('longitude')
+  })
+
   it('never sends a position for a timer run, whatever the reading holds', () => {
     const observation = toObservation(located)
     expect(observation).not.toHaveProperty('trigger_event')

@@ -62,6 +62,29 @@ describe('pickUp', () => {
     expect(calls).toEqual(['run carplay_connect', `saved ${NOW.toISOString()}`, 'ack t1'])
   })
 
+  it('runs once for a manual charge check and acknowledges it (atto/43)', async () => {
+    const { deps, calls } = setup([trigger('t1', 'manual', 1)])
+    expect(await pickUp(deps)).toBe('ran')
+    expect(calls).toEqual(['run manual', `saved ${NOW.toISOString()}`, 'ack t1'])
+  })
+
+  it('shares one run between taps of the same Shortcut, and keeps a manual check apart from a CarPlay event', async () => {
+    const { deps, calls } = setup([
+      trigger('t1', 'manual', 2),
+      trigger('t2', 'manual', 1.5),
+      trigger('t3', 'carplay_connect', 1),
+    ])
+    await pickUp(deps)
+    expect(calls.filter((call) => call.startsWith('run'))).toEqual(['run manual'])
+    expect(calls).toContain('ack t1,t2')
+  })
+
+  it('waits for the two-minute spacing like any trigger', async () => {
+    const { deps, calls } = setup([trigger('t1', 'manual', 0.2)], minutesBefore(1.9))
+    expect(await pickUp(deps)).toBe('waiting')
+    expect(calls).toEqual([])
+  })
+
   it('never folds a connect and a disconnect into one run: the oldest event runs first, the other stays pending', async () => {
     const { deps, calls } = setup([trigger('t1', 'carplay_connect', 1.5), trigger('t2', 'carplay_disconnect', 0.5)])
     expect(await pickUp(deps)).toBe('ran')

@@ -438,6 +438,26 @@ describe('explainReadFailure', () => {
   })
 })
 
+describe('runOnce for a manual charge check (atto/43)', () => {
+  it('tags the reading manual and never asks for the position', async () => {
+    const readCar = vi.fn(async (_withLocation: boolean) => reading({ latitude: 0.5, longitude: -0.5 }))
+    const { deps, sent } = setup({ readCar })
+    await runOnce(deps, { event: 'manual' })
+    expect(readCar).toHaveBeenCalledWith(false)
+    expect(sent[0]).toMatchObject({ observation: { trigger_event: 'manual', soc_pct: 53 } })
+    expect(JSON.stringify(sent)).not.toMatch(/latitude|longitude/)
+  })
+
+  it('logs "tagged manual" and no position line', async () => {
+    const log = vi.fn()
+    const { deps } = setup({ log })
+    await runOnce(deps, { event: 'manual' })
+    const lines = log.mock.calls.map((call) => String(call[0])).join('\n')
+    expect(lines).toContain('tagged manual')
+    expect(lines).not.toMatch(/position/)
+  })
+})
+
 describe('runOnce for a charge run (atto/8)', () => {
   it.each(['charge_start', 'charge_stop'] as const)('tags the reading %s and never asks for the position', async (event) => {
     const readCar = vi.fn(async (_withLocation: boolean) => reading())

@@ -185,6 +185,17 @@ describe('loadDashboard', () => {
       expect(result.data.tripReadings.map((row) => row.vehicle_id)).toEqual([mine])
     })
 
+    it('leaves out manual and charge readings: they are not trip readings and must not use up the cap (atto/43)', async () => {
+      const vehicleId = addVehicle(owner, 'Atto', '2026-01-01T00:00:00.000Z')
+      addTagged(owner, vehicleId, '2026-03-02T00:00:00Z', 'carplay_connect')
+      for (let index = 0; index < TRIP_READING_LIMIT + 2; index += 1) {
+        addTagged(owner, vehicleId, new Date(Date.UTC(2026, 3, 1, 0, index)).toISOString(), index % 2 ? 'manual' : 'charge_start')
+      }
+      const result = await loadDashboard(d1Over(db), owner)
+      if (result.kind !== 'ready') throw new Error('expected ready')
+      expect(result.data.tripReadings.map((row) => row.trigger_event)).toEqual(['carplay_connect'])
+    })
+
     it('caps them', async () => {
       const vehicleId = addVehicle(owner, 'Atto', '2026-01-01T00:00:00.000Z')
       for (let index = 0; index < TRIP_READING_LIMIT + 2; index += 1) {
