@@ -3,7 +3,7 @@ title: ADR-006 — Read-only BYD import through a second account
 status: accepted
 date: 2026-11-07
 context: atto1/77 (owner decision, 7 Nov 2026 12:40 AEDT, in Aquila); account set up in atto1/76
-summary: "ADR-006: atto1 reads the ATTO 1's state from the BYD cloud with pybyd through a dedicated second account, read-only, from a homelab timer that posts to the Worker as one named Access service token; supersedes the no-import position. Amendment 1 (atto/6): a CarPlay connect or disconnect also triggers a run, tags its reading and reads the car's position for that reading only. Amendment 2 (atto/8): a read-only listener on BYD's push channel runs the collector when a charge starts or stops, and tags that reading"
+summary: "ADR-006: atto1 reads the ATTO 1's state from the BYD cloud with pybyd through a dedicated second account, read-only, from a homelab timer that posts to the Worker as one named Access service token; supersedes the no-import position. Amendment 1 (atto/6): a CarPlay connect or disconnect also triggers a run, tags its reading and reads the car's position for that reading only. Amendment 2 (atto/8): a read-only listener on BYD's push channel runs the collector when a charge starts or stops, and tags that reading. Amendment 4 (atto/43): a `manual` trigger from a Charge check Shortcut runs the collector once with no position, and its answer carries the latest reading"
 read_when:
   - changing or running the BYD collector (collector/)
   - touching the ingest endpoint or the service-token path in worker/access.ts
@@ -241,3 +241,31 @@ integration were not chosen.
   makes the unit retry them.
 - **Deploy.** `scripts/install-homelab.sh` restarts the timers when `collector/systemd/` changed in
   the promotion, after `daemon-reload`, so the new interval takes effect on promotion.
+
+## Amendment 4: a manual charge check from an iOS Shortcut (atto/43)
+
+Owner request, 29 Nov 2026 18:07 AEDT: "I want a shortcut I can trigger for charge checks".
+
+- **A third phone event, `manual`.** `TRIGGER_EVENTS` in `worker/trigger-events.ts` is now the
+  CarPlay pair plus `manual`; the phone token files it on `POST /api/collect/trigger` like the
+  others, and the same pick-up runs the collector once for it, tagged `manual`. Firing a CarPlay
+  event by hand would have made a false trip, which is why this is its own event.
+- **No position.** Only a CarPlay run reads the car's position (`isCarplayEvent`). A `manual` run
+  starts the reader without `--with-location`, `toObservation` drops any position, the Worker
+  refuses one on a `manual` reading (`validateRangeObservation`), and the trip view pairs only
+  `carplay_connect` and `carplay_disconnect`, so a tap during a drive neither opens nor closes a
+  trip. The dashboard's trip-reading query now selects only those two events, so manual taps
+  cannot use up its 200-row cap.
+- **The answer is the latest reading, never a position.** For `manual` only, the `202` carries
+  `id`, `event` and the newest stored reading's `soc_pct`, `range_km`, `read_at` (the car's time),
+  `charging`, `charge_started_at` and `charge_energy_kwh` (`worker/charge-check.ts`). `charging` is
+  the dashboard's own "charge in progress" rule, shared in `worker/open-charge.ts`. The query
+  selects no latitude or longitude. A CarPlay trigger still answers `id` and `event` only. A failed
+  read of the latest reading costs the fields, not the trigger.
+- **Consequences.** The phone token, which could only file triggers, can now also read the
+  caller's own latest charge, range and charging state through that one answer. It still reaches
+  no other path (`worker/collect.test.ts` pins this) and never a position. A leaked token's worst
+  case is the same collector run every two minutes plus that charge state. The debounce is
+  unchanged: no run within two minutes of the last, so a tap inside the window waits as a pending
+  trigger and runs on a later tick; the answer then shows the last stored reading, and a tap a
+  minute later shows the new one.

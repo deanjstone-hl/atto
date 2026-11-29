@@ -47,8 +47,12 @@ collector's token and runs `collector/trigger.ts`. When something is pending, th
   (`get_gps_info`) and prints `latitude` and `longitude` beside the usual eight fields (a failed
   GPS read prints `null` for both and still prints the reading);
 - the reading is posted with `trigger_event` (`carplay_connect` or `carplay_disconnect`) and the
-  position, which the Worker stores only on a tagged reading;
+  position (a `manual` one carries neither the position nor a trip), which the Worker stores only on a tagged reading;
 - the triggers it covered are acknowledged (`POST /api/collect/ack`) once the run worked.
+
+A `manual` trigger (the Charge check Shortcut, atto/43) runs the same way but without
+`--with-location`: the reading is tagged `manual`, carries no position and is never part of a
+trip. The journal line ends `tagged manual`.
 
 The 15-minute timer never asks for the position and never tags. A connect and a disconnect
 are never folded into one run (a trip is paired from the connect reading): each event gets its
