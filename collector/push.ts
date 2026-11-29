@@ -46,10 +46,77 @@ export function parseSignal(line: string): boolean | null {
   return null
 }
 
+// The listener's own report of its subscription (atto/40): one `{"mqtt": {...}}` line on startup
+// of a connection, after each sign-in and every few minutes. Counts and ages only, never the VIN,
+// the position or a payload. `connected` is null when pybyd's connection state cannot be read.
+export type ListenerStatus = {
+  connected: boolean | null
+  connects: number
+  events: number
+  ours: number
+  login_age_s: number
+}
+
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+export function parseStatus(line: string): ListenerStatus | null {
+  try {
+    const parsed: unknown = JSON.parse(line)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+    const { mqtt } = parsed as { mqtt?: unknown }
+    if (typeof mqtt !== 'object' || mqtt === null || Array.isArray(mqtt)) return null
+    const { connected, connects, events, ours, login_age_s } = mqtt as Record<string, unknown>
+    if (connected !== null && typeof connected !== 'boolean') return null
+    if (!isCount(connects) || !isCount(events) || !isCount(ours) || !isCount(login_age_s)) return null
+    return { connected, connects, events, ours, login_age_s }
+  } catch {
+    return null
+  }
+}
+
+export function describeStatus(status: ListenerStatus): string {
+  const connection =
+    status.connected === true ? 'connected' : status.connected === false ? 'NOT connected' : 'connection unknown'
+  return (
+    `subscription ${connection}, ${status.connects} connects, ${status.events} pushes seen ` +
+    `(${status.ours} for the car), signed in ${Math.round(status.login_age_s / 60)} min ago`
+  )
+}
+
+// The lock both timers' units and every collector run hold, so no two runs read the car at once.
+export const lockPath = (env: NodeJS.ProcessEnv): string =>
+  join(env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 0}`, 'atto1-collector.lock')
+
+// BYD allows one session per account, and a login ends the one before it. The reader logs in on
+// every run (the 30-minute timer, a CarPlay pick-up, a charge run), which ends the listener's
+// session: both pushes of 29 Nov came within two minutes of a reader login and neither was heard
+// (atto/40). Every run ends by saving last-run.json, so a change there means a reader login has
+// just ended and the listener should sign in again to be the newest session. The first time
+// seen is the baseline, not a run.
+export function createReloginWatcher(deps: { loadLastRun: () => Promise<Date | null>; relogin: () => void }) {
+  let seen: number | null | undefined
+  return {
+    async tick(): Promise<void> {
+      let current: number | null
+      try {
+        current = (await deps.loadLastRun())?.getTime() ?? null
+      } catch {
+        return
+      }
+      const previous = seen
+      seen = current
+      if (previous === undefined) return
+      if (current !== null && current !== previous) deps.relogin()
+    },
+  }
+}
+
 // What the collector's state file says about the charge: a session open is a car charging.
 export const seedFromState = (state: SessionState): boolean => state.open !== null
 
 export const HEARTBEAT_MS = 30 * 60_000
+const STATUS_STALE_MIN = 15
+export const RELOGIN_POLL_MS = 15_000
 
 export type PushDeps = {
   run: (event: ChargeEvent) => Promise<void>
@@ -63,6 +130,7 @@ export function createPushQueue(deps: PushDeps) {
   const pending: ChargeEvent[] = []
   let failedRuns = 0
   let lastPushAt: Date | null = null
+  let listenerStatus: { status: ListenerStatus; at: Date } | null = null
 
   return {
     // Set the baseline from what the collector already knows. A push that has already set it wins.
@@ -72,14 +140,23 @@ export function createPushQueue(deps: PushDeps) {
       deps.log(`baseline charging=${state}`)
     },
 
-    // One line that says the listener is alive and when it last heard from the cloud.
+    // The listener's latest report of its subscription (atto/40).
+    status(status: ListenerStatus): void {
+      listenerStatus = { status, at: deps.now() }
+    },
+
+    // One line that says the listener is alive, when it last heard from the cloud, and whether
+    // its subscription is live (a silent channel and a quiet car look the same by push alone).
     heartbeat(): void {
-      if (lastPushAt === null) {
-        deps.log('listening, no push yet')
-        return
+      const now = deps.now().getTime()
+      const heard =
+        lastPushAt === null ? 'no push yet' : `last push ${Math.round((now - lastPushAt.getTime()) / 60_000)} min ago`
+      let subscription = 'no status from the listener yet'
+      if (listenerStatus !== null) {
+        const age = Math.round((now - listenerStatus.at.getTime()) / 60_000)
+        subscription = `${describeStatus(listenerStatus.status)} (report ${age} min old${age > STATUS_STALE_MIN ? ', STALE' : ''})`
       }
-      const minutes = Math.round((deps.now().getTime() - lastPushAt.getTime()) / 60_000)
-      deps.log(`listening, last push ${minutes} min ago`)
+      deps.log(`listening, ${heard}; ${subscription}`)
     },
 
     // Feed one charge state from the listener; returns the event it makes, if any.
@@ -164,7 +241,7 @@ const runFile = promisify(execFile)
 // The run goes through flock on the lock both timers' units hold, so two runs never read the
 // car or write state.json together; run.ts saves last-run.json itself when it ends.
 export function collectorRunner(env: NodeJS.ProcessEnv) {
-  const lock = join(env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 0}`, 'atto1-collector.lock')
+  const lock = lockPath(env)
   const script = join(import.meta.dirname, 'run.ts')
   return async (event: ChargeEvent): Promise<void> => {
     try {
@@ -213,11 +290,19 @@ async function main(): Promise<void> {
   }
 
   const python = env.ATTO1_PYTHON ?? 'python3'
+  // stdin carries `relogin` lines to the listener (atto/40); the lock path lets it sign in under
+  // the same lock as a run, so a sign-in never lands in the middle of one.
   const listener = spawn(python, [join(import.meta.dirname, 'listen-byd.py')], {
-    env: { ...env, BYD_USERNAME: bydUsername, BYD_PASSWORD: bydPassword },
-    stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...env, BYD_USERNAME: bydUsername, BYD_PASSWORD: bydPassword, ATTO1_LOCK_FILE: lockPath(env) },
+    stdio: ['pipe', 'pipe', 'inherit'],
   })
+  listener.stdin.on('error', () => undefined)
   createInterface({ input: listener.stdout }).on('line', (line) => {
+    const report = parseStatus(line)
+    if (report !== null) {
+      queue.status(report)
+      return
+    }
     const state = parseSignal(line)
     if (state !== null && queue.signal(state) !== null) void drain()
   })
@@ -233,6 +318,15 @@ async function main(): Promise<void> {
     log(`no baseline from the state file: ${error instanceof Error ? error.message : String(error)}`)
   }
   setInterval(() => queue.heartbeat(), HEARTBEAT_MS).unref()
+
+  const watcher = createReloginWatcher({
+    loadLastRun: () => lastRun.load(),
+    relogin: () => {
+      log('a run ended; asking the listener to sign in again')
+      listener.stdin.write('relogin\n')
+    },
+  })
+  setInterval(() => void watcher.tick(), RELOGIN_POLL_MS).unref()
 }
 
 if (import.meta.main) {
