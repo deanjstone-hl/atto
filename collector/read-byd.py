@@ -29,7 +29,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 from pybyd import BydClient, BydConfig  # noqa: E402
-from pybyd.exceptions import BydAuthenticationError, BydEndpointNotSupportedError  # noqa: E402
+from pybyd.exceptions import BydAuthenticationError, BydEndpointNotSupportedError, BydServiceBusyError  # noqa: E402
 
 AU_BASE_URL = "https://dilinkappoversea-au.byd.auto"
 AU_COUNTRY = "AU"
@@ -54,6 +54,13 @@ NOT_SUPPORTED_CODE = "1001"
 # a reading. The reader polls again a few seconds later and, if the car still sends nothing, fails.
 EMPTY_READING_POLLS = 3
 EMPTY_READING_WAIT_SECONDS = float(os.environ.get("ATTO1_EMPTY_RETRY_SECONDS") or 5)
+
+# BYD's realtime endpoint sometimes refuses with code 1008 "Service error" (pybyd's
+# BydServiceBusyError; 29 Nov 2026, atto/39). It clears on its own, so the read is retried twice, after
+# 20 s and then 60 s, before the run gives up. Giving up exits 75 (EX_TEMPFAIL) with nothing on stdout,
+# which run.ts reads as "busy, skipped" rather than a failed run.
+BUSY_RETRY_SECONDS = [float(part) for part in (os.environ.get("ATTO1_BUSY_RETRY_SECONDS") or "20,60").split(",")]
+BUSY_EXIT_CODE = 75
 
 
 def is_empty_reading(reading):
@@ -114,17 +121,25 @@ async def main(audit, with_location):
             raise SystemExit("the account has no vehicle (is the car authorised to it?)")
 
         async def read_realtime():
-            try:
-                return await client.get_vehicle_realtime(vehicle.vin)
-            except BydEndpointNotSupportedError as error:
-                raise SystemExit(
-                    f"BYD refused the realtime read with code {error.code or NOT_SUPPORTED_CODE} (endpoint not "
-                    "supported for this vehicle). The usual cause is the car being shared to this second account: "
-                    "since 12 Nov 2026 BYD refuses a shared (guest) account unless pybyd declares it, which needs "
-                    "pybyd 0.0.80 or later (re-run scripts/owner-steps/77.sh to update the pin). If the venv is "
-                    "already on 0.0.80 or later, the account's grant may exclude live vehicle data: run "
-                    "read-byd.py --audit with the owner's approval and check the granted scopes."
-                )
+            for wait in [*BUSY_RETRY_SECONDS, None]:
+                try:
+                    return await client.get_vehicle_realtime(vehicle.vin)
+                except BydServiceBusyError:
+                    if wait is None:
+                        # No message from pybyd: it carries the VIN.
+                        print("BYD busy (1008), skipped", file=sys.stderr)
+                        raise SystemExit(BUSY_EXIT_CODE)
+                    print(f"BYD busy (1008), retrying in {wait:g} s", file=sys.stderr)
+                    await asyncio.sleep(wait)
+                except BydEndpointNotSupportedError as error:
+                    raise SystemExit(
+                        f"BYD refused the realtime read with code {error.code or NOT_SUPPORTED_CODE} (endpoint not "
+                        "supported for this vehicle). The usual cause is the car being shared to this second account: "
+                        "since 12 Nov 2026 BYD refuses a shared (guest) account unless pybyd declares it, which needs "
+                        "pybyd 0.0.80 or later (re-run scripts/owner-steps/77.sh to update the pin). If the venv is "
+                        "already on 0.0.80 or later, the account's grant may exclude live vehicle data: run "
+                        "read-byd.py --audit with the owner's approval and check the granted scopes."
+                    )
 
         realtime = await read_realtime()
 

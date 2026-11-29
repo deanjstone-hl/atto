@@ -91,6 +91,9 @@ class BydAuthenticationError(Exception):
 class BydEndpointNotSupportedError(Exception):
     code = "1001"
 
+class BydServiceBusyError(Exception):
+    code = "1008"
+
 class Unit(enum.IntEnum):
     on = 1
 
@@ -128,6 +131,14 @@ class BydClient:
         import sys
         if os.environ.get("STUB_COUNT"):
             print("REALTIME-CALLED", file=sys.stderr)
+        busy = int(os.environ.get("STUB_BUSY") or 0)
+        if busy:
+            calls = int(os.environ.get("STUB_CALLS") or 0) + 1
+            os.environ["STUB_CALLS"] = str(calls)
+            if calls <= busy:
+                raise BydServiceBusyError(
+                    f"/vehicleInfo/vehicle/vehicleRealTimeRequest failed for VIN {vin}: code=1008 message=Service error(1008)"
+                )
         if os.environ.get("STUB_REALTIME_REFUSED"):
             raise BydEndpointNotSupportedError(
                 f"/vehicleInfo/vehicle/vehicleRealTimeRequest not supported for VIN {vin} (code=1001)"
@@ -151,7 +162,7 @@ class BydConfig:
       writeFileSync(join(root, 'pybyd', '__init__.py'), STUB)
       writeFileSync(
         join(root, 'pybyd', 'exceptions.py'),
-        'from pybyd import BydAuthenticationError, BydEndpointNotSupportedError\n',
+        'from pybyd import BydAuthenticationError, BydEndpointNotSupportedError, BydServiceBusyError\n',
       )
       const args = JSON.stringify(['read-byd.py', ...argv])
       return spawnSync('python3', ['-I', '-c', `import sys, runpy; sys.path.insert(0, sys.argv[1]); sys.argv = ${args}; runpy.run_path(${JSON.stringify(join(import.meta.dirname, 'read-byd.py'))}, run_name='__main__')`, root], {
@@ -223,6 +234,40 @@ class BydConfig:
       expect(result.status).toBe(0)
       expect(result.stderr.match(/REALTIME-CALLED/g)).toHaveLength(1)
       expect(JSON.parse(result.stdout)).toMatchObject({ soc_pct: 53, observed_at: '2026-11-07T01:00:00.000Z' })
+    })
+  })
+
+  // atto/39: BYD's realtime endpoint sometimes answers code 1008 "Service error" (pybyd's
+  // BydServiceBusyError). The reader retries twice, then exits 75 (EX_TEMPFAIL) so run.ts can tell
+  // "busy" from a real failure; it never prints a traceback or the VIN.
+  describe('a busy realtime (code 1008, atto/39)', () => {
+    const fast = { ATTO1_BUSY_RETRY_SECONDS: '0,0', ATTO1_EMPTY_RETRY_SECONDS: '0', STUB_COUNT: '1' }
+
+    it('waits 20 s, then 60 s, between its two retries by default', () => {
+      expect(code).toMatch(/ATTO1_BUSY_RETRY_SECONDS[\s\S]*"20,\s*60"/)
+    })
+
+    it('retries twice and prints the reading when the third read answers', () => {
+      const result = run([], { ...fast, STUB_BUSY: '2' })
+      expect(result.status).toBe(0)
+      expect(result.stderr.match(/REALTIME-CALLED/g)).toHaveLength(3)
+      expect(JSON.parse(result.stdout)).toMatchObject({ soc_pct: 53 })
+    })
+
+    it('retries once when the second read answers', () => {
+      const result = run([], { ...fast, STUB_BUSY: '1' })
+      expect(result.status).toBe(0)
+      expect(result.stderr.match(/REALTIME-CALLED/g)).toHaveLength(2)
+    })
+
+    it('exits 75 with "BYD busy (1008)" after three busy reads, printing nothing and no VIN', () => {
+      const result = run([], { ...fast, STUB_BUSY: '99' })
+      expect(result.status).toBe(75)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toContain('BYD busy (1008)')
+      expect(result.stderr.match(/REALTIME-CALLED/g)).toHaveLength(3)
+      expect(result.stderr).not.toContain('Traceback')
+      expect(result.stderr).not.toContain('STUBVIN')
     })
   })
 
