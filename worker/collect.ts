@@ -3,7 +3,8 @@
 // acknowledges it. Everything is insert-only: a trigger is a row, an acknowledged trigger
 // is a row in collect_acks, and nothing is updated or deleted.
 //
-//   POST /api/collect/trigger  (the phone's service token)      file a trigger, 202
+//   POST /api/collect/trigger  (the phone's service token)      file a trigger, 202 (a `manual`
+//                                                                one answers with the latest reading)
 //   GET  /api/collect/pending  (the collector's service token)  the unacknowledged triggers
 //   POST /api/collect/ack      (the collector's service token)  acknowledge triggers
 //
@@ -13,7 +14,8 @@
 import { databaseFailure, failed, readObject, type Fields } from './writes'
 import type { D1Like } from './d1'
 import { json } from './json'
-import { isTriggerEvent, TRIGGER_EVENTS } from './trigger-events'
+import { loadChargeCheck } from './charge-check'
+import { isTriggerEvent, MANUAL_EVENT, TRIGGER_EVENTS } from './trigger-events'
 
 // A pending trigger older than this is not returned: a reading taken now says nothing about
 // where the car was half an hour ago, so tagging it with the old event would mislead.
@@ -38,7 +40,17 @@ export async function fileTrigger(request: Request, db: D1Like, ownerId: string)
       .prepare('insert into collect_triggers (user_id, event) values (?1, ?2) returning id, event')
       .bind(ownerId, body.event)
       .first<{ id: string; event: string }>()
-    return json({ id: row?.id, event: row?.event }, 202)
+    const filed = { id: row?.id, event: row?.event }
+    // The Charge check Shortcut (atto/43) shows the latest reading at once. It is a courtesy:
+    // the trigger is already filed, so a failed read costs the fields and not the answer.
+    if (body.event === MANUAL_EVENT) {
+      try {
+        return json({ ...filed, ...(await loadChargeCheck(db, ownerId)) }, 202)
+      } catch (error) {
+        console.error('atto1: the charge check could not read the latest reading', error)
+      }
+    }
+    return json(filed, 202)
   } catch (error) {
     return databaseFailure(error)
   }
