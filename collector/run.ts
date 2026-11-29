@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import { isChargeEvent, isTriggerEvent, type ChargeEvent, type ReadingEvent } from '../worker/trigger-events.ts'
+import { isCarplayEvent, isChargeEvent, type ChargeEvent, type ReadingEvent } from '../worker/trigger-events.ts'
 import { fileLastRun } from './last-run.ts'
 import { workerUrl } from './links.ts'
 import { isEmptyReading, parseReading, toObservation, toVehicle, type Reading } from './map.ts'
@@ -17,7 +17,7 @@ const CHARGING = 1
 
 export type RunDeps = {
   // `withLocation` is true only for a run a CarPlay connect or disconnect triggered (atto/6);
-  // a charge run (atto/8) never reads the position.
+  // a charge run (atto/8) and a manual charge check (atto/43) never read the position.
   readCar: (withLocation: boolean) => Promise<Reading>
   loadState: () => Promise<SessionState>
   saveState: (state: SessionState) => Promise<void>
@@ -29,13 +29,14 @@ export type RunDeps = {
 
 export type RunOptions = {
   // The event that triggered this run. Set, the reading is tagged with it, and a CarPlay one
-  // also carries the car's position; unset (the timer), it carries neither.
+  // also carries the car's position (a charge or manual one does not); unset (the timer), it
+  // carries neither.
   event?: ReadingEvent
 }
 
 export async function runOnce(deps: RunDeps, options: RunOptions = {}): Promise<void> {
   const { event } = options
-  const reading = await deps.readCar(isTriggerEvent(event))
+  const reading = await deps.readCar(isCarplayEvent(event))
   const state = await deps.loadState()
 
   // A placeholder reading (atto/20) posts nothing and leaves the open session as it is; the run
@@ -81,7 +82,7 @@ export async function runOnce(deps: RunDeps, options: RunOptions = {}): Promise<
       (event === undefined
         ? ''
         : `, tagged ${event}` +
-          (isTriggerEvent(event) ? `, ${observation.latitude === undefined ? 'no position' : 'position read'}` : '')) +
+          (isCarplayEvent(event) ? `, ${observation.latitude === undefined ? 'no position' : 'position read'}` : '')) +
       (next.session ? `, and a ${next.session.energy_kwh} kWh charging session` : '') +
       (progress ? `, charge in progress since ${progress.started_at}` : ''),
   )

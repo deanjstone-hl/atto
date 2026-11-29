@@ -8,7 +8,7 @@ import { buildTrips } from './trips'
 
 let counter = 0
 function reading(
-  event: 'carplay_connect' | 'carplay_disconnect' | 'charge_start',
+  event: 'carplay_connect' | 'carplay_disconnect' | 'charge_start' | 'manual',
   observedAt: string,
   overrides: Partial<RangeObservation> = {},
 ): RangeObservation {
@@ -132,6 +132,22 @@ describe('buildTrips', () => {
     )
     expect(trips).toHaveLength(1)
     expect(trips[0].durationMinutes).toBe(60)
+  })
+
+  it('never pairs a manual charge check into a trip, and does not end an open one (atto/43)', () => {
+    expect(buildTrips([reading('manual', '2026-11-01T01:00:00Z')], 30)).toEqual([])
+    const trips = buildTrips(
+      [
+        reading('manual', '2026-11-01T00:30:00Z'),
+        connect('2026-11-01T01:00:00Z'),
+        reading('manual', '2026-11-01T01:30:00Z', { soc_pct: 70 }),
+        disconnect('2026-11-01T02:00:00Z'),
+        reading('manual', '2026-11-01T02:30:00Z'),
+      ],
+      30,
+    )
+    expect(trips).toHaveLength(1)
+    expect(trips[0]).toMatchObject({ inProgress: false, durationMinutes: 60, socUsedPct: 0 })
   })
 
   it('keeps a position that is missing on one end without inventing the other', () => {

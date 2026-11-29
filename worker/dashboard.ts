@@ -11,6 +11,7 @@ import {
 } from '../src/lib/dashboard/types'
 import type { D1Like } from './d1'
 import { OPEN_CHARGE_SQL } from './open-charge'
+import { CARPLAY_EVENTS } from './trigger-events'
 
 export class DashboardLoadError extends Error {
   constructor(table: string, cause: unknown) {
@@ -95,10 +96,10 @@ export async function loadDashboard(db: D1Like, userId: string): Promise<Dashboa
         db
           .prepare(
             `select * from range_observations
-             where user_id = ?1 and vehicle_id = ?2 and trigger_event is not null
+             where user_id = ?1 and vehicle_id = ?2 and trigger_event in (?4, ?5)
              order by observed_at desc limit ?3`,
           )
-          .bind(userId, vehicle.id, TRIP_READING_LIMIT)
+          .bind(userId, vehicle.id, TRIP_READING_LIMIT, ...CARPLAY_EVENTS)
           .all<ObservationRow>(),
       ),
       // The newest poll of an open charge (atto/19). It is shown only while no later reading

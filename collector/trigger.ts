@@ -1,7 +1,7 @@
 // The trigger pick-up (atto/6), run by atto1-collector-trigger.timer every minute on the
-// homelab. It asks the Worker what is pending; when a CarPlay connect or disconnect is, it
-// runs the collector once, tagged with the oldest pending event (the reading then carries
-// the position), and acknowledges what that run covered.
+// homelab. It asks the Worker what is pending; when something is, it runs the collector once,
+// tagged with the oldest pending event (a CarPlay reading then carries the position; a manual
+// charge check, atto/43, carries none), and acknowledges what that run covered.
 //
 // One run per event, in order (atto/16): a connect and a disconnect are never folded into
 // one run, because a trip is paired from the connect reading and folding would lose it.

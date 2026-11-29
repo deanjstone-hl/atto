@@ -2,7 +2,7 @@
 // Pure: no network, no clock except the one passed in.
 
 import { isNoFix } from '../src/lib/data-model/position.ts'
-import { isTriggerEvent, type ReadingEvent } from '../worker/trigger-events.ts'
+import { isCarplayEvent, type ReadingEvent } from '../worker/trigger-events.ts'
 
 // What the reader prints, and all of it. It never carries door or tyre data, and it carries
 // the position only when it was run with --with-location, which only a CarPlay-triggered
@@ -28,7 +28,7 @@ export type Observation = {
   soc_pct: number
   displayed_range_km: number
   odometer_km?: number
-  // Set on a CarPlay-triggered or charge-triggered reading only; the position never without
+  // Set on a triggered reading only (CarPlay, charge or manual); the position never without
   // the event, and only with a CarPlay one.
   trigger_event?: ReadingEvent
   latitude?: number
@@ -84,7 +84,8 @@ export const isEmptyReading = (reading: Reading): boolean =>
   (reading.soc_pct === 0 && reading.range_km === 0 && reading.odometer_km === 0)
 
 // `event` is set only for a run something triggered: it tags the reading. Only a CarPlay
-// connect or disconnect also gives it the car's position (a charge run never reads one, atto/8).
+// connect or disconnect also gives it the car's position (a charge run never reads one, atto/8,
+// nor does a manual charge check, atto/43).
 // A position the Worker would refuse (out of range) or that is BYD's no-fix 0, 0 (atto/21) is
 // dropped, so the reading and its tag still go through.
 export function toObservation(reading: Reading, event?: ReadingEvent): Observation | null {
@@ -104,7 +105,7 @@ export function toObservation(reading: Reading, event?: ReadingEvent): Observati
     observation.trigger_event = event
     const { latitude, longitude } = reading
     if (
-      isTriggerEvent(event) &&
+      isCarplayEvent(event) &&
       latitude !== undefined &&
       longitude !== undefined &&
       isPosition(latitude, longitude) &&
