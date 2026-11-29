@@ -5,6 +5,7 @@
 //
 //   POST /api/collect/trigger  (the phone's service token)      file a trigger, 202 (a `manual`
 //                                                                one answers with the latest reading)
+//   GET  /api/collect/peek     (the phone's service token)      the latest reading, read-only; files nothing
 //   GET  /api/collect/pending  (the collector's service token)  the unacknowledged triggers
 //   POST /api/collect/ack      (the collector's service token)  acknowledge triggers
 //
@@ -51,6 +52,16 @@ export async function fileTrigger(request: Request, db: D1Like, ownerId: string)
       }
     }
     return json(filed, 202)
+  } catch (error) {
+    return databaseFailure(error)
+  }
+}
+
+// The widget's refresh (atto/50): the same charge fields as a `manual` check, read-only. It files
+// no trigger, so a refresh never wakes the car; the collector never sees it.
+export async function peekChargeCheck(db: D1Like, ownerId: string): Promise<Response> {
+  try {
+    return json(await loadChargeCheck(db, ownerId))
   } catch (error) {
     return databaseFailure(error)
   }
