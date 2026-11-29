@@ -1,7 +1,19 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import { COALESCE_MS, MAX_ATTEMPTS } from './trigger.ts'
-import { createPushQueue, nextCharge, parseSignal, seedFromState, superviseListener, type PushDeps } from './push.ts'
+import {
+  createPushQueue,
+  createReloginWatcher,
+  describeStatus,
+  lockPath,
+  nextCharge,
+  parseSignal,
+  parseStatus,
+  seedFromState,
+  superviseListener,
+  type PushDeps,
+  type ListenerStatus,
+} from './push.ts'
 
 // The push listener's supervisor (atto/8): turns the listener's "charging" lines into
 // charge_start and charge_stop, and runs the collector once for each, no sooner than two
@@ -91,11 +103,33 @@ describe('the push queue', () => {
     let now = NOW
     const { queue, calls } = setup(null, { now: () => now })
     queue.heartbeat()
-    expect(calls).toContain('log listening, no push yet')
+    expect(calls).toContain('log listening, no push yet; no status from the listener yet')
     queue.signal(false)
     now = new Date(NOW.getTime() + 12 * 60_000)
     queue.heartbeat()
-    expect(calls).toContain('log listening, last push 12 min ago')
+    expect(calls).toContain('log listening, last push 12 min ago; no status from the listener yet')
+  })
+
+  // atto/40: "no push yet" could not tell a live subscription from a dead one. The listener
+  // reports its connection, and the heartbeat says so.
+  it('adds the listener\'s subscription status to the heartbeat, and how old that report is', () => {
+    let now = NOW
+    const { queue, calls } = setup(null, { now: () => now })
+    queue.status({ connected: true, connects: 2, events: 7, ours: 3, login_age_s: 240 })
+    now = new Date(NOW.getTime() + 5 * 60_000)
+    queue.heartbeat()
+    expect(calls).toContain(
+      'log listening, no push yet; subscription connected, 2 connects, 7 pushes seen (3 for the car), signed in 4 min ago (report 5 min old)',
+    )
+  })
+
+  it('warns in the heartbeat when the listener has not reported for over fifteen minutes', () => {
+    let now = NOW
+    const { queue, calls } = setup(null, { now: () => now })
+    queue.status({ connected: true, connects: 1, events: 0, ours: 0, login_age_s: 60 })
+    now = new Date(NOW.getTime() + 20 * 60_000)
+    queue.heartbeat()
+    expect(calls.find((call) => call.includes('report 20 min old'))).toContain('STALE')
   })
 
   it('runs nothing for the baseline and nothing while the state holds', async () => {
@@ -231,5 +265,105 @@ describe('superviseListener', () => {
     listener.emit('close', 0, null)
     signals.emit('SIGTERM')
     expect(exit).toHaveBeenCalledExactlyOnceWith(1)
+  })
+})
+
+describe('parseStatus (atto/40)', () => {
+  it('reads the listener\'s mqtt status line', () => {
+    const line = '{"mqtt": {"connected": true, "connects": 1, "events": 4, "ours": 2, "login_age_s": 30}}'
+    expect(parseStatus(line)).toEqual({ connected: true, connects: 1, events: 4, ours: 2, login_age_s: 30 })
+  })
+
+  it('accepts an unknown connection state (null)', () => {
+    expect(parseStatus('{"mqtt": {"connected": null, "connects": 0, "events": 0, "ours": 0, "login_age_s": 0}}')?.connected).toBeNull()
+  })
+
+  it.each(['', '{"charging": true}', '{"mqtt": 3}', '{"mqtt": {"connected": "yes"}}', '{'])('ignores %j', (line) => {
+    expect(parseStatus(line)).toBeNull()
+  })
+
+  it('does not take a status line for a charge signal', () => {
+    expect(parseSignal('{"mqtt": {"connected": true, "connects": 1, "events": 0, "ours": 0, "login_age_s": 1}}')).toBeNull()
+  })
+})
+
+describe('describeStatus', () => {
+  it('says a dropped connection plainly', () => {
+    const status: ListenerStatus = { connected: false, connects: 3, events: 0, ours: 0, login_age_s: 7200 }
+    expect(describeStatus(status)).toBe('subscription NOT connected, 3 connects, 0 pushes seen (0 for the car), signed in 120 min ago')
+  })
+
+  it('says when the connection state cannot be read', () => {
+    const status: ListenerStatus = { connected: null, connects: 1, events: 1, ours: 1, login_age_s: 59 }
+    expect(describeStatus(status)).toMatch(/^subscription connection unknown, 1 connects/)
+  })
+})
+
+// atto/40: BYD allows one session per account, so each reader login (the 30-minute timer, a CarPlay
+// pick-up, a charge run) ends the listener's session; both 29 Nov pushes came within two minutes of
+// a reader login and neither was heard. The listener signs in again after every run.
+describe('the relogin watcher', () => {
+  const at = (minute: number) => new Date(NOW.getTime() + minute * 60_000)
+
+  function watcher(initial: Date | null) {
+    let lastRun = initial
+    const relogins: number[] = []
+    const w = createReloginWatcher({ loadLastRun: async () => lastRun, relogin: () => relogins.push(relogins.length) })
+    return { tick: () => w.tick(), setLastRun: (value: Date | null) => (lastRun = value), relogins }
+  }
+
+  it('takes the first time it sees as the baseline and does not sign in again for it', async () => {
+    const { tick, relogins } = watcher(at(0))
+    await tick()
+    expect(relogins).toHaveLength(0)
+  })
+
+  it('signs in again once when a run ends, and not again while nothing new has run', async () => {
+    const { tick, setLastRun, relogins } = watcher(at(0))
+    await tick()
+    setLastRun(at(30))
+    await tick()
+    await tick()
+    expect(relogins).toHaveLength(1)
+  })
+
+  it('signs in again for each run, whichever trigger started it', async () => {
+    const { tick, setLastRun, relogins } = watcher(at(0))
+    await tick()
+    for (const minute of [30, 34, 37, 44]) {
+      setLastRun(at(minute))
+      await tick()
+    }
+    expect(relogins).toHaveLength(4)
+  })
+
+  it('treats a first run after none as a run', async () => {
+    const { tick, setLastRun, relogins } = watcher(null)
+    await tick()
+    setLastRun(at(1))
+    await tick()
+    expect(relogins).toHaveLength(1)
+  })
+
+  it('survives a failed read of the last-run file and tries again next tick', async () => {
+    let fail = true
+    const relogins: number[] = []
+    const w = createReloginWatcher({
+      loadLastRun: async () => {
+        if (fail) throw new Error('disk')
+        return at(5)
+      },
+      relogin: () => relogins.push(1),
+    })
+    await expect(w.tick()).resolves.toBeUndefined()
+    fail = false
+    await w.tick()
+    expect(relogins).toHaveLength(0)
+  })
+})
+
+describe('lockPath', () => {
+  it('is the lock both timers and the collector run hold', () => {
+    expect(lockPath({ XDG_RUNTIME_DIR: '/run/user/1000' })).toBe('/run/user/1000/atto1-collector.lock')
   })
 })
