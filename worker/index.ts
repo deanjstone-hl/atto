@@ -13,7 +13,7 @@ import {
   type AccessEnv,
   type ServiceTokenRole,
 } from './access'
-import { acknowledgeTriggers, fileTrigger, listPending } from './collect'
+import { acknowledgeTriggers, fileTrigger, listPending, peekChargeCheck } from './collect'
 import { loadDashboard } from './dashboard'
 import type { D1Like } from './d1'
 import { ingestByd } from './ingest'
@@ -36,6 +36,7 @@ const SERVICE_PATHS: Record<string, ServicePath> = {
   '/api/collect/pending': { role: 'ingest', method: 'GET', run: (_request, db, ownerId) => listPending(db, ownerId) },
   '/api/collect/ack': { role: 'ingest', method: 'POST', run: acknowledgeTriggers },
   '/api/collect/trigger': { role: 'trigger', method: 'POST', run: fileTrigger },
+  '/api/collect/peek': { role: 'trigger', method: 'GET', run: (_request, db, ownerId) => peekChargeCheck(db, ownerId) },
 }
 
 export async function handle(request: Request, env: Env, deps: AccessDeps = {}): Promise<Response> {

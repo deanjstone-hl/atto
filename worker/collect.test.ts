@@ -294,6 +294,85 @@ describe('a manual charge check (atto/43)', () => {
       expect((await call(path, { event: 'manual' }, { as: 'phone', method })).status).toBe(403)
     }
   })
+
+  describe('a read-only peek for the widget (atto/50)', () => {
+    const peek = (options: CallOptions = {}) => call('/api/collect/peek', null, { as: 'phone', method: 'GET', ...options })
+
+    it('answers the charge fields from the phone token and files no trigger', async () => {
+      const vehicleId = addVehicle()
+      addReading(vehicleId, '2026-11-29T07:00:00.000Z', { soc: 71, range: 301 })
+      const response = await peek()
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        soc_pct: 71,
+        range_km: 301,
+        read_at: '2026-11-29T07:00:00.000Z',
+        charging: false,
+        charge_started_at: null,
+        charge_energy_kwh: null,
+      })
+      expect(rows('collect_triggers')).toEqual([])
+    })
+
+    it('answers the open charge while the car is charging', async () => {
+      const vehicleId = addVehicle()
+      addReading(vehicleId, '2026-11-29T07:00:00.000Z', { soc: 71, range: 301 })
+      addProgress(vehicleId, '2026-11-29T06:00:00.000Z', '2026-11-29T07:00:00.000Z', 71, 12.5)
+      expect(await (await peek()).json()).toMatchObject({
+        charging: true,
+        charge_started_at: '2026-11-29T06:00:00.000Z',
+        charge_energy_kwh: 12.5,
+      })
+    })
+
+    it('has nothing to show before the first reading, and still files no trigger', async () => {
+      const response = await peek()
+      expect(await response.json()).toEqual({
+        soc_pct: null,
+        range_km: null,
+        read_at: null,
+        charging: false,
+        charge_started_at: null,
+        charge_energy_kwh: null,
+      })
+      expect(rows('collect_triggers')).toEqual([])
+    })
+
+    it('never returns a position, even when the latest reading has one', async () => {
+      const vehicleId = addVehicle()
+      addReading(vehicleId, '2026-11-29T07:00:00.000Z', {
+        event: 'carplay_connect',
+        latitude: -33.87,
+        longitude: 151.21,
+      })
+      const body = await (await peek()).json()
+      expect(JSON.stringify(body)).not.toMatch(/latitude|longitude|-33\.87|151\.21/)
+    })
+
+    it("never shows another user's reading", async () => {
+      const vehicleId = addVehicle(strangerSubject)
+      addReading(vehicleId, '2026-11-29T07:00:00.000Z', { userId: strangerSubject, soc: 12 })
+      expect(await (await peek()).json()).toMatchObject({ soc_pct: null, read_at: null })
+    })
+
+    it('is accepted only from the phone token', async () => {
+      expect((await peek({ as: 'collector' })).status).toBe(403)
+      expect((await peek({ as: 'owner' })).status).toBe(403)
+      expect((await peek({ as: 'none' })).status).toBe(401)
+    })
+
+    it('answers only GET: a POST files nothing and is refused', async () => {
+      const wrong = await call('/api/collect/peek', { event: 'manual' }, { as: 'phone', method: 'POST' })
+      expect(wrong.status).toBe(405)
+      expect(wrong.headers.get('allow')).toBe('GET')
+      expect(rows('collect_triggers')).toEqual([])
+    })
+
+    it('is not listed to the collector as a pending trigger', async () => {
+      await peek()
+      expect(await (await pending()).json()).toEqual({ triggers: [] })
+    })
+  })
 })
 
 describe('who may file a trigger', () => {
