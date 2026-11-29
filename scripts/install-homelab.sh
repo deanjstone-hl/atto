@@ -21,12 +21,16 @@
 #      collector's own gets a copy of the collector's drop-in (the reader's Python and the battery
 #      capacity, written once by scripts/owner-steps/77.sh).
 #   3. Reloads the user manager and enables every unit that has an [Install] section: timers are
-#      enabled and started; the long-running listener is started when it is stopped and restarted
-#      when collector code changed, so it runs the promoted code. A one-shot service is never
-#      started here: its timer starts it, and a run reads the car.
-# A listener that is `failed` is left as it is and reported: BYD can refuse a login, and the owner
-# decides when to `reset-failed` (docs/byd-collector.md). It handles no secret, runs no collector,
-# never runs promote.sh and never pushes `deploy`. Idempotent.
+#      enabled and started; the long-running listener is restarted when collector code changed, so
+#      it runs the promoted code. A one-shot service is never started here: its timer starts it,
+#      and a run reads the car.
+#   4. The listener, whatever state it is in, is brought up: a `failed` one is `reset-failed` and
+#      started (atto/31: a listener left failed by an earlier fix stayed down through every
+#      promotion). After a short settle the install fails unless it is `active`. BYD can refuse a
+#      login, so five starts in an hour is the most a failing login gets before the unit stops for
+#      good (docs/byd-collector.md).
+# It handles no secret, runs no collector, never runs promote.sh and never pushes `deploy`.
+# Idempotent.
 #
 # It starts with scripts/require-deploy-checkout.sh: that takes the per-host deploy lock and
 # refuses unless the runner's checkout is exactly what origin/deploy holds, so a run that waited
@@ -38,7 +42,9 @@ workspace="$(cd "$here/.." && pwd)"
 REPO="${ATTO1_REPO:-$HOME/repos/atto}"
 UNIT_DIR="$HOME/.config/systemd/user"
 BASE_SERVICE="atto1-collector.service"
+LISTENER="atto1-collector-push.service"
 COLLECTOR_DROPIN="$UNIT_DIR/$BASE_SERVICE.d/collector.conf"
+LISTENER_SETTLE_SECONDS="${ATTO1_LISTENER_SETTLE_SECONDS:-5}"
 NODE="$HOME/.local/share/fnm/aliases/default/bin/node"
 DRY_RUN=0
 
@@ -119,6 +125,19 @@ fi
 
 list_units() { find "$units_src" -maxdepth 1 -type f \( -name '*.service' -o -name '*.timer' \) -printf '%f\n' | sort; }
 has_install_section() { grep -q '^\[Install\]' "$units_src/$1"; }
+# Whatever state the listener is in, it ends up running: a restart if collector code changed when
+# it is already active, otherwise a reset of a failed unit and a start. The check after the loop
+# decides whether the install succeeded.
+bring_up_listener() {
+  local state
+  state="$(systemctl --user is-active "$LISTENER" || true)"
+  if [ "$state" = active ]; then
+    if [ "$collector_changed" -eq 1 ]; then run systemctl --user restart "$LISTENER"; fi
+    return 0
+  fi
+  if [ "$state" = failed ]; then run systemctl --user reset-failed "$LISTENER"; fi
+  run systemctl --user start "$LISTENER"
+}
 
 run mkdir -p "$UNIT_DIR"
 while IFS= read -r unit; do
@@ -145,7 +164,15 @@ while IFS= read -r unit; do
   fi
   run systemctl --user enable "$unit"
   if [ "$DRY_RUN" -eq 1 ]; then
-    echo "[dry-run] start $unit if stopped, restart it if collector code changed"
+    if [ "$unit" = "$LISTENER" ]; then
+      echo "[dry-run] reset $unit if failed, start it if not active, restart it if collector code changed"
+    else
+      echo "[dry-run] start $unit if stopped, restart it if collector code changed"
+    fi
+    continue
+  fi
+  if [ "$unit" = "$LISTENER" ]; then
+    bring_up_listener
     continue
   fi
   state="$(systemctl --user is-active "$unit" || true)"
@@ -157,7 +184,7 @@ while IFS= read -r unit; do
       run systemctl --user start "$unit"
       ;;
     failed)
-      echo "::warning::$unit is failed and was left as it is: BYD may have refused its login. Owner: systemctl --user reset-failed $unit (docs/byd-collector.md)." >&2
+      echo "::warning::$unit is failed and was left as it is." >&2
       echo "$unit is failed: left as it is" >&2
       ;;
     *)
@@ -167,6 +194,10 @@ while IFS= read -r unit; do
 done < <(list_units)
 
 if [ "$DRY_RUN" -eq 0 ]; then
+  # atto/31: the listener is checked by state, not by the start command's exit status.
+  sleep "$LISTENER_SETTLE_SECONDS"
+  listener_state="$(systemctl --user is-active "$LISTENER" || true)"
+  [ "$listener_state" = active ] || { echo "FAILED: $LISTENER is $listener_state, not active after the install" >&2; exit 1; }
   while IFS= read -r unit; do
     [ "$(readlink -f "$UNIT_DIR/$unit")" = "$(readlink -f "$REPO/collector/systemd/$unit")" ] || {
       echo "FAILED: $UNIT_DIR/$unit does not point at $REPO/collector/systemd/$unit" >&2

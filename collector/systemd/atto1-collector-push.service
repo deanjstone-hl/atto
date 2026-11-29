@@ -7,7 +7,7 @@ Description=atto1 BYD push listener (runs the BYD collector once when the car st
 After=network-online.target
 Wants=network-online.target
 # A login BYD keeps refusing is not retried for ever: after five starts in an hour it stays down
-# until `systemctl --user reset-failed atto1-collector-push.service` (docs/byd-collector.md).
+# until the next promotion's install resets it, or `systemctl --user reset-failed` (docs/byd-collector.md).
 StartLimitIntervalSec=3600
 StartLimitBurst=5
 
