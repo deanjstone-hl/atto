@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { clearAccessKeyCache } from './access'
+import type { D1Statement } from './d1'
 import { handle, type Env } from './index'
 import {
   AUDIENCE,
@@ -139,6 +140,159 @@ describe('POST /api/collect/trigger', () => {
   it('answers 503 until the migration is applied', async () => {
     env = { ...env, DB: d1Over(new DatabaseSync(':memory:')) }
     expect((await trigger({ event: 'carplay_connect' })).status).toBe(503)
+  })
+})
+
+// atto/43: the Charge check Shortcut files `manual`, and the answer is the latest reading the
+// database holds, so the phone can show it at once. It never carries a position.
+describe('a manual charge check (atto/43)', () => {
+  const addVehicle = (userId = ownerSubject): string =>
+    (db.prepare('insert into vehicles (user_id, nickname) values (?, ?) returning id').get(userId, 'ATTO 1') as { id: string })
+      .id
+  const addReading = (
+    vehicleId: string,
+    observedAt: string,
+    fields: { soc?: number; range?: number; event?: string; latitude?: number; longitude?: number; userId?: string } = {},
+  ) =>
+    db
+      .prepare(
+        `insert into range_observations
+           (user_id, vehicle_id, observed_at, soc_pct, displayed_range_km, trigger_event, latitude, longitude)
+         values (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        fields.userId ?? ownerSubject,
+        vehicleId,
+        observedAt,
+        fields.soc ?? 60,
+        fields.range ?? 250,
+        fields.event ?? null,
+        fields.latitude ?? null,
+        fields.longitude ?? null,
+      )
+  const addProgress = (vehicleId: string, startedAt: string, observedAt: string, soc: number, kwh: number | null) =>
+    db
+      .prepare(
+        `insert into charge_progress (user_id, vehicle_id, started_at, observed_at, start_soc_pct, soc_pct, energy_kwh)
+         values (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(ownerSubject, vehicleId, startedAt, observedAt, 40, soc, kwh)
+
+  it('is accepted from the phone token and filed like any trigger', async () => {
+    const response = await trigger({ event: 'manual' })
+    expect(response.status).toBe(202)
+    expect(rows('collect_triggers')).toMatchObject([{ user_id: ownerSubject, event: 'manual' }])
+  })
+
+  it('answers with the latest reading: charge, range, read time, not charging', async () => {
+    const vehicleId = addVehicle()
+    addReading(vehicleId, '2026-11-29T05:00:00.000Z', { soc: 80, range: 330 })
+    addReading(vehicleId, '2026-11-29T07:00:00.000Z', { soc: 71, range: 301 })
+    const response = await trigger({ event: 'manual' })
+    const stored = rows('collect_triggers')
+    expect(await response.json()).toEqual({
+      id: stored[0].id,
+      event: 'manual',
+      soc_pct: 71,
+      range_km: 301,
+      read_at: '2026-11-29T07:00:00.000Z',
+      charging: false,
+      charge_started_at: null,
+      charge_energy_kwh: null,
+    })
+  })
+
+  it('answers with the open charge: that it is charging, since when, and the kWh so far', async () => {
+    const vehicleId = addVehicle()
+    addReading(vehicleId, '2026-11-29T06:00:00.000Z', { soc: 40, range: 170 })
+    addReading(vehicleId, '2026-11-29T07:00:00.000Z', { soc: 55, range: 235 })
+    addProgress(vehicleId, '2026-11-29T06:00:00.000Z', '2026-11-29T06:00:00.000Z', 40, 0)
+    addProgress(vehicleId, '2026-11-29T06:00:00.000Z', '2026-11-29T07:00:00.000Z', 55, 8.4)
+    expect(await (await trigger({ event: 'manual' })).json()).toMatchObject({
+      soc_pct: 55,
+      range_km: 235,
+      read_at: '2026-11-29T07:00:00.000Z',
+      charging: true,
+      charge_started_at: '2026-11-29T06:00:00.000Z',
+      charge_energy_kwh: 8.4,
+    })
+  })
+
+  it('says not charging once a later reading has ended the charge', async () => {
+    const vehicleId = addVehicle()
+    addReading(vehicleId, '2026-11-29T07:00:00.000Z', { soc: 55 })
+    addProgress(vehicleId, '2026-11-29T06:00:00.000Z', '2026-11-29T07:00:00.000Z', 55, 8.4)
+    addReading(vehicleId, '2026-11-29T08:00:00.000Z', { soc: 56 })
+    expect(await (await trigger({ event: 'manual' })).json()).toMatchObject({ soc_pct: 56, charging: false, charge_started_at: null })
+  })
+
+  it('has nothing to show before the first reading, and still files the trigger', async () => {
+    const response = await trigger({ event: 'manual' })
+    expect(response.status).toBe(202)
+    expect(await response.json()).toMatchObject({
+      event: 'manual',
+      soc_pct: null,
+      range_km: null,
+      read_at: null,
+      charging: false,
+      charge_started_at: null,
+      charge_energy_kwh: null,
+    })
+    expect(rows('collect_triggers')).toHaveLength(1)
+  })
+
+  it('never returns a position, even when the latest reading has one', async () => {
+    const vehicleId = addVehicle()
+    addReading(vehicleId, '2026-11-29T07:00:00.000Z', {
+      event: 'carplay_connect',
+      latitude: 12.5,
+      longitude: -45.25,
+    })
+    const text = await (await trigger({ event: 'manual' })).text()
+    expect(text).not.toMatch(/latitude|longitude|position|12\.5|45\.25/)
+  })
+
+  it("never shows another user's reading", async () => {
+    const stranger = addVehicle(strangerSubject)
+    addReading(stranger, '2026-11-29T07:00:00.000Z', { soc: 99, userId: strangerSubject })
+    expect(await (await trigger({ event: 'manual' })).json()).toMatchObject({ soc_pct: null, read_at: null })
+  })
+
+  it('leaves a CarPlay trigger answering as before: the id and the event only', async () => {
+    const vehicleId = addVehicle()
+    addReading(vehicleId, '2026-11-29T07:00:00.000Z')
+    const response = await trigger({ event: 'carplay_connect' })
+    expect(await response.json()).toEqual({ id: rows('collect_triggers')[0].id, event: 'carplay_connect' })
+  })
+
+  it('answers 202 with the id and event if the reading cannot be read', async () => {
+    const working = d1Over(db)
+    const broken: D1Statement = {
+      bind: () => broken,
+      all: () => Promise.reject(new Error('boom')),
+      first: () => Promise.reject(new Error('boom')),
+    }
+    env = { ...env, DB: { prepare: (query) => (query.includes('from range_observations') ? broken : working.prepare(query)) } }
+    const response = await trigger({ event: 'manual' })
+    expect(response.status).toBe(202)
+    expect(await response.json()).toEqual({ id: rows('collect_triggers')[0].id, event: 'manual' })
+  })
+
+  it('is listed to the collector like any pending trigger', async () => {
+    await trigger({ event: 'manual' })
+    expect(await (await pending()).json()).toEqual({
+      triggers: [{ id: rows('collect_triggers')[0].id, event: 'manual', requested_at: expect.stringMatching(/Z$/) }],
+    })
+  })
+
+  it('stays inside the phone token: the token reaches only the trigger path', async () => {
+    for (const [method, path] of [
+      ['GET', '/api/collect/pending'],
+      ['POST', '/api/collect/ack'],
+      ['GET', '/api/dashboard'],
+    ] as const) {
+      expect((await call(path, { event: 'manual' }, { as: 'phone', method })).status).toBe(403)
+    }
   })
 })
 

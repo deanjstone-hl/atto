@@ -10,6 +10,7 @@ import {
   type DashboardResult,
 } from '../src/lib/dashboard/types'
 import type { D1Like } from './d1'
+import { OPEN_CHARGE_SQL } from './open-charge'
 
 export class DashboardLoadError extends Error {
   constructor(table: string, cause: unknown) {
@@ -105,16 +106,7 @@ export async function loadDashboard(db: D1Like, userId: string): Promise<Dashboa
       // session with the same start has landed.
       rows<ChargeProgress>('charge_progress', () =>
         db
-          .prepare(
-            `select * from charge_progress p where user_id = ?1 and vehicle_id = ?2
-               and not exists (select 1 from charging_sessions s
-                               where s.user_id = p.user_id and s.vehicle_id = p.vehicle_id
-                                 and s.started_at = p.started_at)
-               and not exists (select 1 from range_observations r
-                               where r.user_id = p.user_id and r.vehicle_id = p.vehicle_id
-                                 and r.observed_at > p.observed_at)
-             order by observed_at desc limit 1`,
-          )
+          .prepare(OPEN_CHARGE_SQL)
           .bind(userId, vehicle.id)
           .all<ChargeProgress>(),
       ),
