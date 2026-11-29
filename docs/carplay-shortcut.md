@@ -143,11 +143,13 @@ Its script is [scriptable/atto-charge-widget.js](scriptable/atto-charge-widget.j
 Build it (owner steps, after the Charge check Shortcut works):
 
 1. In Scriptable, create a script named `atto1 charge` and paste in the file's contents.
-2. Store the token in the Scriptable Keychain, once, from the Scriptable console. The values are
+2. Store the peek URL (the Worker's `/api/collect/peek` address, the same host as the Shortcuts)
+   and the token in the Scriptable Keychain, once, from the Scriptable console. The token values are
    the Client ID and Secret of the Bitwarden item `atto1 CarPlay trigger (Access service token)`;
    do not put them in the script or in a chat:
 
    ```js
+   Keychain.set("atto1-peek-url", "<the /api/collect/peek URL>")
    Keychain.set("atto1-client-id", "<Client ID>")
    Keychain.set("atto1-client-secret", "<Client Secret>")
    ```

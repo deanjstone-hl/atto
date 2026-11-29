@@ -4,23 +4,26 @@
 // no trigger, so an iOS refresh never wakes the car. A tap on the widget runs the "Charge check"
 // Shortcut instead, which files a `manual` trigger (see docs/carplay-shortcut.md).
 //
-// The phone token is kept in the Scriptable Keychain, never in this file. Store it once, in the
-// Scriptable app's console, with the values from the Bitwarden item
-// "atto1 CarPlay trigger (Access service token)":
+// The peek URL and the phone token are kept in the Scriptable Keychain, never in this file. Store
+// them once, in the Scriptable app's console. The token values are the Client ID and Secret of the
+// Bitwarden item "atto1 CarPlay trigger (Access service token)"; the URL is the peek path of the
+// atto1 Worker (the same host as the Shortcuts, path /api/collect/peek):
+//   Keychain.set("atto1-peek-url", "<https://.../api/collect/peek>")
 //   Keychain.set("atto1-client-id", "<Client ID>")
 //   Keychain.set("atto1-client-secret", "<Client Secret>")
 
-const PEEK_URL = "https://atto1.myargus.cc/api/collect/peek"
+const PEEK_URL_KEY = "atto1-peek-url"
 const CHARGE_CHECK_TAP_URL = "shortcuts://run-shortcut?name=Charge%20check"
 const CLIENT_ID_KEY = "atto1-client-id"
 const CLIENT_SECRET_KEY = "atto1-client-secret"
 const REFRESH_MINUTES = 15
 const REQUEST_TIMEOUT_SECONDS = 20
 
-const hasToken = () => Keychain.contains(CLIENT_ID_KEY) && Keychain.contains(CLIENT_SECRET_KEY)
+const hasSettings = () =>
+  [PEEK_URL_KEY, CLIENT_ID_KEY, CLIENT_SECRET_KEY].every((key) => Keychain.contains(key))
 
 const fetchPeek = async () => {
-  const request = new Request(PEEK_URL)
+  const request = new Request(Keychain.get(PEEK_URL_KEY))
   request.method = "GET"
   request.timeoutInterval = REQUEST_TIMEOUT_SECONDS
   request.headers = {
@@ -80,8 +83,8 @@ const buildErrorWidget = (message) => {
 }
 
 const main = async () => {
-  if (!hasToken()) {
-    return buildErrorWidget("Store the token in the Keychain first (see the script header)")
+  if (!hasSettings()) {
+    return buildErrorWidget("Store the URL and token in the Keychain first (see the script header)")
   }
   try {
     return buildWidget(await fetchPeek())
