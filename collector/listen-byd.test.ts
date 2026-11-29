@@ -122,7 +122,7 @@ function run(events: unknown[], env: Record<string, string> = {}, input?: string
       ['-I', '-c', `import sys, runpy; sys.path.insert(0, sys.argv[1]); sys.argv = ['listen-byd.py']; runpy.run_path(${JSON.stringify(script)}, run_name='__main__')`, root],
       {
         encoding: 'utf8',
-        ...(input === undefined ? {} : { input }),
+        input,
         env: { ...process.env, ATTO1_PUSH_REFRESH_SECONDS: '0.01', STUB_EVENTS: JSON.stringify(events), ...env },
       },
     )
