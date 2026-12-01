@@ -27,7 +27,7 @@ every 15 minutes a systemd timer on the homelab runs `collector/run.ts` once:
    now, kWh so far), which the Worker stores in `charge_progress` (migration `0003`, one
    insert-only row per poll) and the dashboard API returns as `chargeInProgress` (atto/19). A
    finished charge still lands once, as a `charging_sessions` row; the open row is hidden from
-   then on. The "Charging now" row on the dashboard itself waits for the UI SDK map.
+   then on. The dashboard renders the open charge as a "Charging now" row while it is going.
 3. It writes `~/.local/state/atto1-collector/state.json` (the last poll time and any open
    charge), only after the Worker accepted the post. A refused poll is read again next run.
 

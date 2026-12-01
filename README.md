@@ -23,8 +23,9 @@ repository `atto1`, which is archived.
   files no trigger) for the phone's own service token, `GET /api/collect/pending`
   and `POST /api/collect/ack` for the collector's. While a charge is open the collector sends its
   progress with each poll (`open_charging_session`, table `charge_progress`) and
-  `GET /api/dashboard` returns it as `chargeInProgress`; the "Charging now" row waits on the UI SDK
-  map ([frontend/231](https://github.com/deanjstone/frontend/issues/231)).
+  `GET /api/dashboard` returns it as `chargeInProgress`, and the dashboard shows it as a "Charging
+  now" row (start, charge at start and at the last poll, kWh so far, elapsed time as of that poll)
+  while a charge is going, hidden otherwise.
 - **UI:** a dashboard (vehicle status, recent charging sessions, key specs, range trend and
   trips paired from CarPlay connect and disconnect readings; for the vehicle with the latest
   reading) in
