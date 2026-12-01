@@ -10,7 +10,14 @@ import type { ApiClient } from '@/lib/api'
 import type { Entry } from '@/components/entry/entry'
 import type { DashboardData } from '@/lib/dashboard/types'
 import { buildTrips } from '@/lib/dashboard/trips'
-import { buildKeySpecs, buildRangeTrend, buildVehicleStatus, summariseSessions } from '@/lib/dashboard/shape'
+import {
+  buildChargingNow,
+  buildKeySpecs,
+  buildRangeTrend,
+  buildVehicleStatus,
+  summariseSessions,
+} from '@/lib/dashboard/shape'
+import { ChargingNowCard } from './charging-now-card'
 import { KeySpecsCard } from './key-specs-card'
 import { RangeTrendCard } from './range-trend-card'
 import { RecentSessionsCard } from './recent-sessions-card'
@@ -18,9 +25,15 @@ import { TripsCard } from './trips-card'
 import { VehicleStatusCard } from './vehicle-status-card'
 
 function DashboardSections({ data }: { data: DashboardData }) {
-  const { vehicle, sessions, observations, features, tripReadings } = data
+  const { vehicle, sessions, observations, features, tripReadings, chargeInProgress } = data
+  const chargingNow = buildChargingNow(chargeInProgress)
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      {chargingNow !== null && (
+        <div className="lg:col-span-3">
+          <ChargingNowCard charge={chargingNow} />
+        </div>
+      )}
       <VehicleStatusCard status={vehicle ? buildVehicleStatus(vehicle, observations, sessions) : null} />
       <div className="lg:col-span-2">
         <RangeTrendCard trend={buildRangeTrend(observations)} />
