@@ -1,16 +1,48 @@
 import { describe, expect, it } from 'vitest'
 import {
+  fixtureChargeInProgress,
   fixtureFeatures,
   fixtureObservations,
   fixtureSessions,
   fixtureVehicle,
 } from './fixtures'
 import {
+  buildChargingNow,
   buildKeySpecs,
   buildRangeTrend,
   buildVehicleStatus,
   summariseSessions,
 } from './shape'
+
+describe('buildChargingNow', () => {
+  it('is null when no charge is in progress', () => {
+    expect(buildChargingNow(null)).toBeNull()
+  })
+
+  it('takes the start, both charge levels and energy from the poll row', () => {
+    expect(buildChargingNow(fixtureChargeInProgress)).toMatchObject({
+      startedAt: '2026-10-07T06:10:00.000Z',
+      startSocPct: 40,
+      socPct: 64,
+      energyKwh: 9.3,
+      observedAt: '2026-10-07T07:40:00.000Z',
+    })
+  })
+
+  it('counts elapsed minutes from the start to the poll that set the level', () => {
+    expect(buildChargingNow(fixtureChargeInProgress)?.elapsedMinutes).toBe(90)
+  })
+
+  it('keeps energy null when the collector has no battery capacity', () => {
+    const charge = { ...fixtureChargeInProgress, energy_kwh: null }
+    expect(buildChargingNow(charge)?.energyKwh).toBeNull()
+  })
+
+  it('never reports negative elapsed time for a poll stamped before its start', () => {
+    const charge = { ...fixtureChargeInProgress, observed_at: '2026-10-07T06:00:00.000Z' }
+    expect(buildChargingNow(charge)?.elapsedMinutes).toBe(0)
+  })
+})
 
 describe('buildVehicleStatus', () => {
   it('takes charge and range from the newest observation', () => {

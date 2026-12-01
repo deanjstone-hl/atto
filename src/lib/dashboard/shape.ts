@@ -2,6 +2,7 @@
 // no formatting: the components decide how numbers read.
 
 import type {
+  ChargeProgress,
   ChargerType,
   ChargingSession,
   FeatureCategory,
@@ -10,6 +11,16 @@ import type {
   VehicleFeature,
 } from '../data-model/types'
 import { costPerKwhCents, projectedFullRangeKm, sessionDurationMinutes } from '../data-model/units'
+
+export type ChargingNow = {
+  startedAt: string
+  startSocPct: number
+  socPct: number
+  energyKwh: number | null
+  // Start to the poll that set the level, not to the clock: the row says "as of" that poll.
+  elapsedMinutes: number
+  observedAt: string
+}
 
 export type VehicleStatus = {
   nickname: string
@@ -128,6 +139,21 @@ export function summariseSessions(
 
 function featureValue(feature: VehicleFeature): string {
   return feature.unit ? `${feature.value} ${feature.unit}` : feature.value
+}
+
+const MILLISECONDS_PER_MINUTE = 60_000
+
+export function buildChargingNow(charge: ChargeProgress | null): ChargingNow | null {
+  if (charge === null) return null
+  const elapsedMs = Date.parse(charge.observed_at) - Date.parse(charge.started_at)
+  return {
+    startedAt: charge.started_at,
+    startSocPct: charge.start_soc_pct,
+    socPct: charge.soc_pct,
+    energyKwh: charge.energy_kwh,
+    elapsedMinutes: Math.max(0, Math.round(elapsedMs / MILLISECONDS_PER_MINUTE)),
+    observedAt: charge.observed_at,
+  }
 }
 
 export function buildKeySpecs(vehicle: Vehicle, features: VehicleFeature[]): KeySpec[] {

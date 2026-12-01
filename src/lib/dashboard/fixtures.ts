@@ -2,7 +2,13 @@
 // API (vite.config.ts). Shaped as the Worker returns them for the D1 schema; values are
 // illustrative, not verified ATTO1 specifications.
 
-import type { ChargingSession, RangeObservation, Vehicle, VehicleFeature } from '../data-model/types'
+import type {
+  ChargeProgress,
+  ChargingSession,
+  RangeObservation,
+  Vehicle,
+  VehicleFeature,
+} from '../data-model/types'
 
 const USER_ID = '00000000-0000-4000-8000-00000000000a'
 const VEHICLE_ID = '00000000-0000-4000-8000-000000000001'
@@ -123,6 +129,18 @@ function observation(
 }
 
 // Newest first, as the dashboard query orders them.
+export const fixtureChargeInProgress: ChargeProgress = {
+  id: '00000000-0000-4000-8000-000000000c01',
+  user_id: USER_ID,
+  vehicle_id: VEHICLE_ID,
+  started_at: '2026-10-07T06:10:00.000Z',
+  observed_at: '2026-10-07T07:40:00.000Z',
+  start_soc_pct: 40,
+  soc_pct: 64,
+  energy_kwh: 9.3,
+  created_at: CREATED_AT,
+}
+
 export const fixtureObservations: RangeObservation[] = [
   observation(10, '2026-10-07T07:40:00.000Z', 64, 192, 4890),
   observation(9, '2026-10-06T01:15:00.000Z', 80, 236, 4812),
