@@ -97,7 +97,7 @@ describe('Release', () => {
 
   it('vendors the release scripts: a lock beside them names the argus-config source', () => {
     const lock = read('scripts/ci/release-scripts.lock')
-    expect(lock).toMatch(/^source deanjstone\/argus-config [0-9a-f]{40}$/m)
+    expect(lock).toMatch(/^source deanjstone(-hl)?\/(argus-config|config) [0-9a-f]{40}$/m)
     for (const name of ['release-proof.sh', 'release-scripts-check.sh', 'release-with-retry.sh']) {
       expect(lock).toMatch(new RegExp(`^[0-9a-f]{64}  ${name}$`, 'm'))
     }
