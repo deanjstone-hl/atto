@@ -1,5 +1,26 @@
 overrides:
-  # GHSA-8r5x-fm3f-whwj (CVE-2026-106446): handlebars <= 4.7.9 is a JavaScript
-  # injection via AST type confusion in compile. Reached through semantic-release's
-  # conventional-changelog-writer. Remove when the parent pins a patched version.
-  handlebars: 4.7.10
+  # Each pin is the first patched release inside the major the lockfile already
+  # uses for that package (verified against the Dependabot advisories in the
+  # security issue list). Caret ranges keep an override on its own major.
+  # Remove an entry when its parent pins a patched version itself.
+  "@hono/node-server": "^2.1.6"
+  "@modelcontextprotocol/sdk": "^1.32.0"
+  baseline-browser-mapping: "^2.11.0"
+  body-parser: "^2.4.0"
+  browserslist: "^4.28.7"
+  "brace-expansion": "^5.0.12"
+  fast-uri: "^3.1.9"
+  handlebars: "4.7.10"
+  happy-dom: "^21.0.4"
+  hono: "^4.13.16"
+  ip-address: "^10.7.4"
+  js-yaml: "^4.3.2"
+  nanoid: "^3.3.18"
+  postcss: "^8.5.23"
+  postcss-selector-parser: "^7.1.6"
+  "proxy-addr": "^2.0.8"
+  qs: "^6.16.1"
+  source-map-js: "^1.2.2"
+  systeminformation: "^5.33.16"
+  undici: "^7.30.1"
+  vite: "^8.1.6"
