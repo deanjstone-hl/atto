@@ -1,0 +1,5 @@
+overrides:
+  # GHSA-8r5x-fm3f-whwj (CVE-2026-106446): handlebars <= 4.7.9 is a JavaScript
+  # injection via AST type confusion in compile. Reached through semantic-release's
+  # conventional-changelog-writer. Remove when the parent pins a patched version.
+  handlebars: 4.7.10
