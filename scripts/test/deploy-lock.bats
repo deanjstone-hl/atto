@@ -138,3 +138,15 @@ lock_is_free() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"needs flock"* ]]
 }
+
+@test "an owner file that vanishes after the readable test is no owner, not a failed deploy" {
+  mkdir -p "$(dirname "$ARGUS_DEPLOY_LOCK_FILE")" "$WORK/racesed"
+  printf '%s\n%s\n%s\n' 999999 0 "stale holder" > "$ARGUS_DEPLOY_LOCK_FILE.owner"
+  REAL_SED="$(command -v sed)"
+  export REAL_SED
+  printf '%s\n' '#!/usr/bin/env bash' 'rm -f "$ARGUS_DEPLOY_LOCK_FILE.owner"' 'exec "$REAL_SED" "$@"' > "$WORK/racesed/sed"
+  chmod +x "$WORK/racesed/sed"
+  PATH="$WORK/racesed:$PATH" run bash "$GUARD"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"can't read"* ]]
+}
