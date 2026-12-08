@@ -93,8 +93,11 @@ argus's repo structure standard, argus#444). Add both when you create a doc.
 ## Repo structure standard
 
 Trimmed tier. This repo follows the account-wide repo structure standard —
-`docs/system-specs/common/repo-structure-standard.md` in `argus` — as `AGENTS.md`/`CLAUDE.md`
+`docs/system-specs/common/repo-structure-standard.md` in `argus` — as `AGENTS.md`
 convention + PR template. Trimmed adds no `docs/` subdirectories; the two above predate the
 rollout and stay because they hold real content (ADRs, agent-skill config). Don't add further
-`docs/` subdirectories without moving the repo up a tier. `CONTEXT.md` stays optional. See
-`CLAUDE.md` for the rollout status marker.
+`docs/` subdirectories without moving the repo up a tier. `CONTEXT.md` stays optional.
+
+- **Repo structure standard:** Trimmed tier, applied 2026-08-09 (`repo-standard-rollout`
+  pilot, argus#157). See `argus`'s
+  [Repo Structure Standard](https://github.com/deanjstone/argus/blob/main/docs/system-specs/common/repo-structure-standard.md).
