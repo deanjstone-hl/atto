@@ -13,6 +13,12 @@ const root = join(import.meta.dirname, '..')
 const script = join(root, 'scripts/scrub-scan.sh')
 const hasGitleaks = spawnSync('gitleaks', ['version']).status === 0
 
+// The scanner canary (atto/141): on CI a missing gitleaks fails the run here instead of skipping
+// every scan below, so a green run cannot scan nothing.
+it.skipIf(!process.env.CI)('has gitleaks on PATH in CI, so the scrub scan cannot skip', () => {
+  expect(hasGitleaks, 'gitleaks is not on PATH; the scrub scan tests would skip').toBe(true)
+})
+
 const scan = (files: Record<string, string>) => {
   const dir = mkdtempSync(join(tmpdir(), 'atto1-scrub-'))
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
