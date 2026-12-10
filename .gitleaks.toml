@@ -84,14 +84,6 @@ paths = [
   '''(?:^|/)src/lib/links\.ts$''',
 ]
 
-# The sha256 of the pinned gitleaks release in ci.yml (atto/141): a published checksum of a public
-# download, not a secret. Allowed by its exact value only, so any other hex value still fails.
-[[allowlists]]
-description = "The pinned gitleaks release sha256"
-regexes = [
-  '''^551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb$''',
-]
-
 # A Secrets Manager secret id on a bitwarden/sm-action map line in deploy.yml (atto/10): an id names a
 # secret and reads nothing without the machine account's token. gitleaks matches the whole line, so
 # the id is allowed only as `<uuid> > <ENV_NAME>` and nowhere else.
