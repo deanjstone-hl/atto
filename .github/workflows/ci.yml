@@ -40,8 +40,27 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The scrub scan (scripts/scrub-scan.sh, its tests in scripts/scrub-scan.test.ts) needs
+      # gitleaks on PATH; without it the scan tests skip and a green run scans nothing (atto/141).
+      # A pinned release, checked against its published sha256, never a moving download.
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$HOME/.local/bin" gitleaks
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
       # scripts/check.sh: bats on the release wrapper, lint, build (tsc -b && vite build, so
       # the typecheck too) and test with NODE_ENV pinned to test. The homelab runners have
       # bats from apt; elsewhere the script fetches the same version.
       - name: Check
         run: pnpm run check
+
+      # Scan the tree itself, so the gate does not depend on the test suite running it.
+      - name: Scrub scan
+        run: bash scripts/scrub-scan.sh
