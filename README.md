@@ -32,6 +32,12 @@ repository `atto1`, which is archived.
   `src/components/dashboard/`, and entry forms for a vehicle, charging sessions, range
   readings and features in `src/components/entry/`. Entries only add rows; there is no edit
   or delete yet.
+- **Home charging cost:** a `Home AC` session with no entered cost is shown at the house's
+  electricity rate, `round(energy_kwh × rate)` cents, marked "Estimated from tariff"; an entered
+  cost always wins and the daily supply charge is left out. Nothing is stored. The rates are dated
+  rows in `src/lib/data-model/tariff.ts` (27.203 c/kWh from 16 Nov 2026): a rate change adds a
+  row. A charge the collector records is `Home AC` when it averaged 12 kW or less, which is a
+  guess, so a public AC charge it recorded is costed as home.
 - **Deploy target:** `atto1.myargus.cc`, a Worker with static assets behind Cloudflare Access
   ([ADR-001](docs/decisions/adr-001-deploy-via-myargus-subdomain.md), ADR-005). First-time setup
   (D1 database, Access application, repository secrets) is done

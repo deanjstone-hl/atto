@@ -113,6 +113,7 @@ describe('summariseSessions', () => {
       costCents: 554,
       currency: 'AUD',
       costPerKwhCents: 554 / 26.4,
+      costEstimated: false,
     })
   })
 
@@ -127,6 +128,49 @@ describe('summariseSessions', () => {
   it('keeps a free session at zero cost', () => {
     const free = summariseSessions(fixtureSessions).find((row) => row.costCents === 0)
     expect(free?.costPerKwhCents).toBe(0)
+  })
+
+  describe('home tariff', () => {
+    const uncosted = {
+      ...fixtureSessions[0],
+      started_at: '2026-12-01T09:00:00.000Z',
+      ended_at: '2026-12-01T12:00:00.000Z',
+      energy_kwh: 21.6,
+      cost_cents: null,
+      charger_type: 'ac_home' as const,
+    }
+    const summary = (overrides: Partial<typeof fixtureSessions[number]> = {}) =>
+      summariseSessions([{ ...uncosted, ...overrides }])[0]
+
+    it('estimates a home charge with no entered cost from the rate', () => {
+      expect(summary()).toMatchObject({
+        costCents: 588, // round(21.6 x 27.203)
+        currency: 'AUD',
+        costPerKwhCents: 27.203,
+        costEstimated: true,
+      })
+    })
+
+    it('keeps an entered cost, including a free charge', () => {
+      expect(summary({ cost_cents: 100 })).toMatchObject({ costCents: 100, costEstimated: false })
+      expect(summary({ cost_cents: 0 })).toMatchObject({ costCents: 0, costEstimated: false })
+    })
+
+    it.each(['ac_public', 'dc_fast'] as const)('leaves a %s charge uncosted', (charger_type) => {
+      expect(summary({ charger_type })).toMatchObject({
+        costCents: null,
+        costPerKwhCents: null,
+        costEstimated: false,
+      })
+    })
+
+    it('leaves a charge from before the first rate uncosted', () => {
+      expect(summary({ started_at: '2026-11-15T09:00:00.000Z' })).toMatchObject({
+        costCents: null,
+        costPerKwhCents: null,
+        costEstimated: false,
+      })
+    })
   })
 
   it('caps the list at the limit', () => {

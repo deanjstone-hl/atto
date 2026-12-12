@@ -58,7 +58,7 @@ export function RecentSessionsCard({ sessions }: RecentSessionsCardProps) {
                   <span className="text-muted-foreground">
                     {session.costCents === null
                       ? 'Cost not logged'
-                      : session.costCents === 0
+                      : session.costCents === 0 && !session.costEstimated
                         ? 'Free'
                         : `${formatMoney(session.costCents, session.currency)}${
                             session.costPerKwhCents === null
@@ -66,6 +66,9 @@ export function RecentSessionsCard({ sessions }: RecentSessionsCardProps) {
                               : ` · ${formatCentsPerKwh(session.costPerKwhCents)}`
                           }`}
                   </span>
+                  {session.costEstimated && (
+                    <span className="text-xs text-muted-foreground">Estimated from tariff</span>
+                  )}
                 </div>
               </li>
             ))}

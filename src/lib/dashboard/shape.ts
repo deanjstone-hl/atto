@@ -10,6 +10,7 @@ import type {
   Vehicle,
   VehicleFeature,
 } from '../data-model/types'
+import { homeTariffAt } from '../data-model/tariff'
 import { costPerKwhCents, projectedFullRangeKm, sessionDurationMinutes } from '../data-model/units'
 
 export type ChargingNow = {
@@ -45,6 +46,8 @@ export type SessionSummary = {
   costCents: number | null
   currency: string
   costPerKwhCents: number | null
+  // The cost is worked out from the home tariff, not one somebody entered.
+  costEstimated: boolean
 }
 
 export type KeySpec = {
@@ -116,6 +119,30 @@ export function buildVehicleStatus(
   }
 }
 
+type SessionCost = Pick<SessionSummary, 'costCents' | 'currency' | 'costPerKwhCents' | 'costEstimated'>
+
+// An entered cost always wins. Without one, a home charge is costed at the rate in force when
+// it started; any other charge stays unknown.
+function sessionCost(session: ChargingSession): SessionCost {
+  const tariff =
+    session.cost_cents === null && session.charger_type === 'ac_home' ? homeTariffAt(session.started_at) : null
+  if (tariff !== null) {
+    return {
+      costCents: Math.round(session.energy_kwh * tariff.centsPerKwh),
+      currency: tariff.currency,
+      // The rate itself: dividing the rounded cost would distort a small charge.
+      costPerKwhCents: tariff.centsPerKwh,
+      costEstimated: true,
+    }
+  }
+  return {
+    costCents: session.cost_cents,
+    currency: session.currency,
+    costPerKwhCents: costPerKwhCents(session.cost_cents, session.energy_kwh),
+    costEstimated: false,
+  }
+}
+
 export function summariseSessions(
   sessions: ChargingSession[],
   limit = RECENT_SESSION_DEFAULT,
@@ -131,9 +158,7 @@ export function summariseSessions(
       startSocPct: session.start_soc_pct,
       endSocPct: session.end_soc_pct,
       durationMinutes: sessionDurationMinutes(session.started_at, session.ended_at),
-      costCents: session.cost_cents,
-      currency: session.currency,
-      costPerKwhCents: costPerKwhCents(session.cost_cents, session.energy_kwh),
+      ...sessionCost(session),
     }))
 }
 
