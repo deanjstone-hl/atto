@@ -16,7 +16,7 @@ import {
 
 beforeEach(() => {
   localStorage.clear()
-  document.cookie = `${FONT_COOKIE_NAME}=; Max-Age=0; Path=/`
+  document.cookie = `${FONT_COOKIE_NAME}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/`
   document.documentElement.removeAttribute('data-font')
 })
 
