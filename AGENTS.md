@@ -64,6 +64,18 @@ EV tracking app — planned features: charging sessions, range, vehicle specs, m
 
 **Package manager:** pnpm. Never use npm or yarn. Read `.claude/SYSTEM.md` before making structural changes.
 
+## UI and UX work
+
+For any UI or UX change in this repo, use the `design:*` skills from the `design@synced` plugin (enabled in `.claude/settings.json`):
+
+- `design:design-critique` for hierarchy, usability and consistency review.
+- `design:accessibility-review` (WCAG 2.1 AA) before handoff.
+- `design:ux-copy` for labels, errors, empty states and CTAs.
+- `design:design-system` when adding a token or pattern, so it matches the existing system.
+- `design:design-handoff` when a screen is ready for an engineer to build.
+
+If the harness is not Claude Code and cannot load the plugin, read the matching skill's checklist from the plugin if it is on disk, or do the same checks by hand against WCAG 2.1 AA. Say in the PR which checks ran and which did not.
+
 ## Governance
 
 **Director-Agent workflow:** All non-trivial work is recorded as a GitHub issue (spec + AI implementation plan), gated on Director approval in chat. `.claude/tasks/` holds only pre-2026-07-17 history. Read `.claude/SYSTEM.md` before making any structural changes.
