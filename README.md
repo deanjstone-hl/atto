@@ -68,6 +68,18 @@ pnpm run dev
 The app has no environment variables. The dev server answers `/api/*` from fixture data, with no
 Worker, database or sign-in; the Worker and the collector are covered by `pnpm test`.
 
+## Install on iPhone (PWA)
+
+The app is installable from [https://atto1.myargus.cc](https://atto1.myargus.cc) once you are signed in through Cloudflare Access.
+
+1. Open `https://atto1.myargus.cc` in Safari on iPhone and sign in.
+2. Tap Share, then **Add to Home Screen**.
+3. Open the Home Screen icon. It launches as a standalone app (no Safari chrome).
+
+Offline/cold start: the service worker caches the app shell and the last successful `/api/dashboard` response. When offline, a cold start shows the last saved dashboard data with an "as of" age notice. If Cloudflare Access has expired, the app keeps showing that last saved state until you reload and sign in again (Access still gates every request; no Access-protected data is served without a valid token).
+
+Installed-app login note (iOS Safari standalone): Access is a browser cookie session. After the Access session expires, the next reload/navigation that hits a protected route will require an Access sign-in again. Re-login frequency is controlled by the Cloudflare Access session policy (not by this repo).
+
 ### Private values
 
 Nothing private is committed. `wrangler.jsonc` holds placeholders named after Bitwarden Secrets
@@ -95,6 +107,13 @@ The values were moved into `actions` by the owner's one-time step, `scripts/owne
 addresses, hostnames, emails, mobile numbers, Cloudflare ids and Access team domains) over the
 tracked and new files and fails on any hit, without printing a value. Run it before pushing a
 change that adds an id, an address or a fixture.
+
+## PWA notes
+
+- Installability: manifest (`/manifest.webmanifest`), icons (192/512/maskable + apple-touch-icon), standalone display, and theme colors are configured.
+- Offline: a service worker caches the app shell and the last successful `/api/dashboard` response; the UI shows a stale-data notice with age when serving cached data.
+- Access: every request still goes through the Worker `verifyAccess` gate (`worker/index.ts` runs access verification before serving assets or API). The service worker only caches same-origin GETs and never bypasses Access.
+- iOS Safari installed-app login: Access session lifetime is controlled by Cloudflare Access policy; when the session expires, the next protected navigation requires re-login. Offline cold start can still show last saved dashboard data from local cache.
 
 ## BYD collector
 
