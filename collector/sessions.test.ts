@@ -173,3 +173,31 @@ describe('the charge in progress', () => {
     expect(openProgress(feed([sample(30, 52, true), sample(60, 70, false)]).state, 30)).toBeNull()
   })
 })
+
+describe('the power and time left in progress (atto/34)', () => {
+  const live = (minutes: number, soc: number, extra: Partial<Sample>): Sample => ({ ...sample(minutes, soc, true), ...extra })
+
+  it('reports the power and the time left from the latest charging poll', () => {
+    const { state } = feed([
+      live(30, 52, { powerKw: 1.6, bydMinutesToFull: null }),
+      live(60, 60, { powerKw: 1.7, bydMinutesToFull: null }),
+    ])
+    expect(openProgress(state, 30)).toMatchObject({
+      power_kw: 1.7,
+      time_left_minutes: 424,
+      time_left_source: 'estimate',
+    })
+  })
+
+  it('takes the time to full from BYD when it sent one', () => {
+    const { state } = feed([live(30, 52, { powerKw: 1.6, bydMinutesToFull: 500 })])
+    expect(openProgress(state, 30)).toMatchObject({ time_left_minutes: 500, time_left_source: 'byd' })
+  })
+
+  it('leaves the time left out when there is no power or battery to work it from', () => {
+    const { state } = feed([live(30, 52, {})], { batteryKwh: null })
+    const progress = openProgress(state, null)
+    expect(progress).not.toHaveProperty('time_left_minutes')
+    expect(progress).not.toHaveProperty('power_kw')
+  })
+})
