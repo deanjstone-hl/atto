@@ -203,7 +203,7 @@ describe('validateChargeProgress (atto/19)', () => {
     ['power_kw', { power_kw: -1 }],
     ['time_left_minutes', { time_left_minutes: 12.5 }],
     ['time_left_minutes', { time_left_minutes: -3 }],
-    ['time_left_source', { time_left_source: 'guess' }],
+    ['time_left_source', { time_left_source: 'guess' as 'byd' }],
   ])('refuses a bad %s', (field, overrides) => {
     expect(Object.keys(validateChargeProgress({ ...valid, ...overrides }))).toContain(field)
   })
