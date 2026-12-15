@@ -24,8 +24,12 @@ repository `atto1`, which is archived.
   and `POST /api/collect/ack` for the collector's. While a charge is open the collector sends its
   progress with each poll (`open_charging_session`, table `charge_progress`) and
   `GET /api/dashboard` returns it as `chargeInProgress`, and the dashboard shows it as a "Charging
-  now" row (start, charge at start and at the last poll, kWh so far, elapsed time as of that poll)
-  while a charge is going, hidden otherwise.
+  now" row (start, charge at start and at the last poll, kWh so far, elapsed time as of that poll,
+  charge power in kW and time left) while a charge is going, hidden otherwise. Time left is BYD's own
+  time to full when the car sends one (labelled as sent), else an estimate from the power, the battery
+  capacity and the charge still to add to 100% (labelled "estimate"). The power is the magnitude of
+  pybyd's `gl` reading in watts; its sign and BYD's time-to-full are unconfirmed on a live charge. The
+  collector still polls on its own timer (the 30-minute run), not every 5 minutes while a charge is open.
 - **UI:** a dashboard (vehicle status, recent charging sessions, key specs, range trend and
   trips paired from CarPlay connect and disconnect readings; for the vehicle with the latest
   reading) in
