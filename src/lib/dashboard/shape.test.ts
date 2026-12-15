@@ -33,6 +33,16 @@ describe('buildChargingNow', () => {
     expect(buildChargingNow(fixtureChargeInProgress)?.elapsedMinutes).toBe(90)
   })
 
+  it('takes the charge power and the time left, with where the time came from (atto/34)', () => {
+    const charge = { ...fixtureChargeInProgress, power_kw: 1.6, time_left_minutes: 810, time_left_source: 'estimate' as const }
+    expect(buildChargingNow(charge)).toMatchObject({ powerKw: 1.6, timeLeftMinutes: 810, timeLeftSource: 'estimate' })
+  })
+
+  it('leaves the power and time left null for a poll that had nothing to work them from', () => {
+    const charge = { ...fixtureChargeInProgress, power_kw: null, time_left_minutes: null, time_left_source: null }
+    expect(buildChargingNow(charge)).toMatchObject({ powerKw: null, timeLeftMinutes: null, timeLeftSource: null })
+  })
+
   it('keeps energy null when the collector has no battery capacity', () => {
     const charge = { ...fixtureChargeInProgress, energy_kwh: null }
     expect(buildChargingNow(charge)?.energyKwh).toBeNull()

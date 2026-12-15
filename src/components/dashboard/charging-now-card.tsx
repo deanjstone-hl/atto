@@ -1,7 +1,7 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Progress, ProgressLabel, ProgressValue } from '@/components/ui/progress'
 import type { ChargingNow } from '@/lib/dashboard/shape'
-import { formatDateTime, formatDuration, formatKwh } from './format'
+import { formatDateTime, formatDuration, formatKw, formatKwh } from './format'
 
 type ChargingNowCardProps = {
   charge: ChargingNow | null
@@ -14,6 +14,13 @@ function Stat({ label, value }: { label: string; value: string }) {
       <dd className="text-base font-medium tabular-nums">{value}</dd>
     </div>
   )
+}
+
+// BYD's own time to full is shown as sent; a figure worked out from the power says so.
+function timeLeftLabel(charge: ChargingNow): string {
+  if (charge.timeLeftMinutes === null) return '—'
+  const duration = formatDuration(charge.timeLeftMinutes)
+  return charge.timeLeftSource === 'estimate' ? `${duration} (estimate)` : duration
 }
 
 // Renders nothing when no charge is going, so the dashboard shows the row only while it is true.
@@ -36,6 +43,8 @@ export function ChargingNowCard({ charge }: ChargingNowCardProps) {
           <Stat label="Charge at start" value={`${charge.startSocPct}%`} />
           <Stat label="Elapsed" value={formatDuration(charge.elapsedMinutes)} />
           <Stat label="Energy so far" value={charge.energyKwh === null ? '—' : formatKwh(charge.energyKwh)} />
+          <Stat label="Power" value={charge.powerKw === null ? '—' : formatKw(charge.powerKw)} />
+          <Stat label="Time left" value={timeLeftLabel(charge)} />
         </dl>
       </CardContent>
     </Card>

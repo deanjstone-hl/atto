@@ -138,6 +138,9 @@ export const fixtureChargeInProgress: ChargeProgress = {
   start_soc_pct: 40,
   soc_pct: 64,
   energy_kwh: 9.3,
+  power_kw: 1.6,
+  time_left_minutes: 810,
+  time_left_source: 'estimate',
   created_at: CREATED_AT,
 }
 
