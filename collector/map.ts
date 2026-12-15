@@ -62,13 +62,13 @@ export function parseReading(input: unknown): Reading {
   ) {
     throw new Error('reading has a missing or mistyped field')
   }
-  const { latitude, longitude, charge_power_kw, time_to_full_minutes } = raw
-  if (
-    !isNumberOrNull(latitude ?? null) ||
-    !isNumberOrNull(longitude ?? null) ||
-    !isNumberOrNull(charge_power_kw ?? null) ||
-    !isNumberOrNull(time_to_full_minutes ?? null)
-  ) {
+  const { latitude, longitude } = raw
+  if (!isNumberOrNull(latitude ?? null) || !isNumberOrNull(longitude ?? null)) {
+    throw new Error('reading has a missing or mistyped field')
+  }
+  const charge_power_kw = raw.charge_power_kw ?? null
+  const time_to_full_minutes = raw.time_to_full_minutes ?? null
+  if (!isNumberOrNull(charge_power_kw) || !isNumberOrNull(time_to_full_minutes)) {
     throw new Error('reading has a missing or mistyped field')
   }
   const parsed: Reading = {
