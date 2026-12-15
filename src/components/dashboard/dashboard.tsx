@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDashboard } from '@/hooks/use-dashboard'
+import { formatCacheAge } from '@/lib/dashboard-cache'
 import type { ApiClient } from '@/lib/api'
 import type { Entry } from '@/components/entry/entry'
 import type { DashboardData } from '@/lib/dashboard/types'
@@ -104,7 +105,7 @@ export function Dashboard({
 }) {
   const state = useDashboard(api)
   const entryActions =
-    state.status === 'ready' && state.result.kind === 'ready' ? (
+    state.status === 'ready' && state.result.kind === 'ready' && !state.stale ? (
       <EntryActions result={state.result.data} onAdd={onAdd} />
     ) : null
 
@@ -125,6 +126,12 @@ export function Dashboard({
 
       {state.status === 'error' && (
         <EmptyPage icon={<TriangleAlert />} title="Couldn't load the dashboard" description={state.message} />
+      )}
+
+      {state.status === 'ready' && state.stale && (
+        <p role="status" className="rounded-md border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">
+          Showing the last saved reading from {formatCacheAge(state.cachedAt ?? new Date().toISOString())}. You're offline.
+        </p>
       )}
 
       {state.status === 'ready' && state.result.kind === 'schema-missing' && (
