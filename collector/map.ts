@@ -18,6 +18,9 @@ export type Reading = {
   odometer_km: number | null
   // pybyd's ChargingState as sent: 1 charging, 0 not, 15 "connected" (unreliable), null unknown.
   charge_state: number | null
+  // atto/34: the power in kW while charging, and BYD's minutes to full; null when not charging or unknown.
+  charge_power_kw: number | null
+  time_to_full_minutes: number | null
   // Present only when the reader was asked for the position and got one.
   latitude?: number
   longitude?: number
@@ -59,11 +62,27 @@ export function parseReading(input: unknown): Reading {
   ) {
     throw new Error('reading has a missing or mistyped field')
   }
-  const { latitude, longitude } = raw
-  if (!isNumberOrNull(latitude ?? null) || !isNumberOrNull(longitude ?? null)) {
+  const { latitude, longitude, charge_power_kw, time_to_full_minutes } = raw
+  if (
+    !isNumberOrNull(latitude ?? null) ||
+    !isNumberOrNull(longitude ?? null) ||
+    !isNumberOrNull(charge_power_kw ?? null) ||
+    !isNumberOrNull(time_to_full_minutes ?? null)
+  ) {
     throw new Error('reading has a missing or mistyped field')
   }
-  const parsed: Reading = { vin, model_name, online, observed_at, soc_pct, range_km, odometer_km, charge_state }
+  const parsed: Reading = {
+    vin,
+    model_name,
+    online,
+    observed_at,
+    soc_pct,
+    range_km,
+    odometer_km,
+    charge_state,
+    charge_power_kw: charge_power_kw ?? null,
+    time_to_full_minutes: time_to_full_minutes ?? null,
+  }
   if (typeof latitude === 'number' && typeof longitude === 'number') {
     parsed.latitude = latitude
     parsed.longitude = longitude

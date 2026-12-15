@@ -12,6 +12,8 @@ const reading = (overrides: Partial<Reading> = {}): Reading => ({
   range_km: 164,
   odometer_km: 3447,
   charge_state: 15,
+  charge_power_kw: null,
+  time_to_full_minutes: null,
   ...overrides,
 })
 
@@ -211,5 +213,23 @@ describe('the reader fixtures', () => {
     for (const name of ['reading-parked.json', 'reading-charging.json']) {
       expect(JSON.stringify(fixture(name))).not.toMatch(/lat|lon/i)
     }
+  })
+})
+
+describe('parseReading charge power and time to full (atto/34)', () => {
+  it('keeps the charge power and BYD time to full the reader sent', () => {
+    const parsed = parseReading({ ...reading(), charge_power_kw: 1.6, time_to_full_minutes: 450 })
+    expect(parsed).toMatchObject({ charge_power_kw: 1.6, time_to_full_minutes: 450 })
+  })
+
+  it('accepts nulls for both, as the reader sends them while the car is not charging', () => {
+    expect(parseReading({ ...reading(), charge_power_kw: null, time_to_full_minutes: null })).toMatchObject({
+      charge_power_kw: null,
+      time_to_full_minutes: null,
+    })
+  })
+
+  it('refuses a mistyped charge power rather than guessing', () => {
+    expect(() => parseReading({ ...reading(), charge_power_kw: '1.6' })).toThrow(/reading/i)
   })
 })

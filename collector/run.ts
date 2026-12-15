@@ -82,6 +82,8 @@ export async function runOnce(deps: RunDeps, options: RunOptions = {}): Promise<
       soc: observation.soc_pct,
       charging: reading.charge_state === CHARGING,
       odometerKm: observation.odometer_km ?? null,
+      powerKw: reading.charge_power_kw,
+      bydMinutesToFull: reading.time_to_full_minutes,
     },
     { batteryKwh: deps.config.batteryKwh },
   )

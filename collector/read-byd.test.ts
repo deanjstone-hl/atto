@@ -106,6 +106,9 @@ class Realtime:
     total_mileage = 0 if os.environ.get("STUB_EMPTY") == "all" else 3447
     endurance_mileage_unit = "km"
     charge_state = Unit.on
+    gl = -1600
+    full_hour = 7
+    full_minute = 30
     cabin_temp = -1
     gear = None
 
@@ -173,6 +176,14 @@ class BydConfig:
       rmSync(root, { recursive: true, force: true })
     }
   }
+
+  it('sends the charge power and BYD time to full while the car is charging (atto/34)', () => {
+    const result = run([])
+    expect(result.status).toBe(0)
+    const reading = JSON.parse(result.stdout)
+    expect(reading.charge_power_kw).toBe(1.6)
+    expect(reading.time_to_full_minutes).toBe(450)
+  })
 
   it('does not crash on a unit string and counts only numeric and enum fields as populated', () => {
     const result = run()
@@ -278,7 +289,18 @@ class BydConfig:
       expect(result.stderr).toBe('')
       const printed = JSON.parse(result.stdout)
       expect(Object.keys(printed).sort()).toEqual(
-        ['charge_state', 'model_name', 'observed_at', 'odometer_km', 'online', 'range_km', 'soc_pct', 'vin'],
+        [
+          'charge_power_kw',
+          'charge_state',
+          'model_name',
+          'observed_at',
+          'odometer_km',
+          'online',
+          'range_km',
+          'soc_pct',
+          'time_to_full_minutes',
+          'vin',
+        ],
       )
     })
 

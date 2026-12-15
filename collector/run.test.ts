@@ -23,6 +23,8 @@ const reading = (overrides: Partial<Reading> = {}): Reading => ({
   range_km: 164,
   odometer_km: 3447,
   charge_state: 15,
+  charge_power_kw: null,
+  time_to_full_minutes: null,
   ...overrides,
 })
 
