@@ -7,6 +7,8 @@
 // battery capacity; the charger type is guessed from average power. The state is a plain
 // object the caller keeps between runs.
 
+import { timeLeft } from './time-left.ts'
+
 const MAX_GAP_MS = 6 * 60 * 60_000
 // An AC wallbox on the ATTO 1 tops out well below this, a DC charger well above it.
 const DC_THRESHOLD_KW = 12
@@ -20,11 +22,22 @@ export type OpenSession = {
   lastAt: string
   lastSoc: number
   odometerKm: number | null
+  // The latest charging poll's power and BYD time to full; undefined for a state saved before atto/34.
+  lastPowerKw?: number | null
+  lastBydMinutesToFull?: number | null
 }
 
 export type SessionState = { lastAt: string | null; open: OpenSession | null }
 
-export type Sample = { at: string; soc: number; charging: boolean; odometerKm: number | null }
+export type Sample = {
+  at: string
+  soc: number
+  charging: boolean
+  odometerKm: number | null
+  // atto/34: the reader's charge power (kW) and BYD's minutes to full, when it sent them.
+  powerKw?: number | null
+  bydMinutesToFull?: number | null
+}
 
 export type ChargingSessionInput = {
   started_at: string
@@ -39,12 +52,18 @@ export type ChargingSessionInput = {
 
 // The charge as it stands after the latest poll, sent beside every reading so the dashboard can
 // show it before it ends (atto/19). `energy_kwh` is left out when the battery capacity is unknown.
+// `power_kw`, `time_left_minutes` and `time_left_source` are left out when the reading had no
+// power or no time to work them from (atto/34); `time_left_source` says whether the time is BYD's
+// own or an estimate.
 export type OpenChargingSessionInput = {
   started_at: string
   observed_at: string
   start_soc_pct: number
   soc_pct: number
   energy_kwh?: number
+  power_kw?: number
+  time_left_minutes?: number
+  time_left_source?: 'byd' | 'estimate'
 }
 
 export const emptyState = (): SessionState => ({ lastAt: null, open: null })
@@ -61,6 +80,17 @@ export function openProgress(state: SessionState, batteryKwh: number | null): Op
     soc_pct: soc,
   }
   if (batteryKwh !== null) progress.energy_kwh = Math.round(((soc - startSoc) / 100) * batteryKwh * 100) / 100
+  const left = timeLeft({
+    socPct: soc,
+    powerKw: open.lastPowerKw ?? null,
+    bydMinutesToFull: open.lastBydMinutesToFull ?? null,
+    batteryKwh,
+  })
+  if (open.lastPowerKw) progress.power_kw = open.lastPowerKw
+  if (left !== null) {
+    progress.time_left_minutes = left.minutes
+    progress.time_left_source = left.source
+  }
   return progress
 }
 
@@ -101,6 +131,8 @@ const opened = (sample: Sample): OpenSession => ({
   lastAt: sample.at,
   lastSoc: sample.soc,
   odometerKm: sample.odometerKm,
+  lastPowerKw: sample.powerKw,
+  lastBydMinutesToFull: sample.bydMinutesToFull,
 })
 
 export function advance(
@@ -120,7 +152,19 @@ export function advance(
 
   if (sample.charging) {
     if (open === null || stale) return { state: { lastAt: sample.at, open: opened(sample) }, session }
-    return { state: { lastAt: sample.at, open: { ...open, lastAt: sample.at, lastSoc: sample.soc } }, session: null }
+    return {
+      state: {
+        lastAt: sample.at,
+        open: {
+          ...open,
+          lastAt: sample.at,
+          lastSoc: sample.soc,
+          lastPowerKw: sample.powerKw,
+          lastBydMinutesToFull: sample.bydMinutesToFull,
+        },
+      },
+      session: null,
+    }
   }
 
   if (open === null) return { state: { lastAt: sample.at, open: null }, session: null }
