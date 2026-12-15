@@ -63,6 +63,31 @@ BUSY_RETRY_SECONDS = [float(part) for part in (os.environ.get("ATTO1_BUSY_RETRY_
 BUSY_EXIT_CODE = 75
 
 
+# pybyd's ChargingState value for "charging" (atto/34).
+CHARGING_STATE = 1
+
+
+def charge_power_kw(realtime):
+    """The charge power in kW while the car is charging, else None. pybyd reads it from `gl`, the
+    battery's instantaneous power in watts; that field's sign is not confirmed, so the magnitude is
+    sent. The figure is only as good as that field (atto/34)."""
+    if as_number(realtime.charge_state) != CHARGING_STATE:
+        return None
+    watts = as_number(getattr(realtime, "gl", None))
+    if watts is None:
+        return None
+    return round(abs(watts) / 1000, 2)
+
+
+def time_to_full_minutes(realtime):
+    """BYD's own estimate of the minutes to a full charge, from its hours and minutes parts, or None."""
+    hours = as_number(getattr(realtime, "full_hour", None))
+    minutes = as_number(getattr(realtime, "full_minute", None))
+    if hours is None or minutes is None:
+        return None
+    return int(hours * 60 + minutes)
+
+
 def is_empty_reading(reading):
     return reading["observed_at"] is None or (
         reading["soc_pct"] == 0 and reading["range_km"] == 0 and reading["odometer_km"] == 0
@@ -171,6 +196,8 @@ async def main(audit, with_location):
                 "range_km": as_number(realtime.endurance_mileage),
                 "odometer_km": as_number(realtime.total_mileage),
                 "charge_state": as_number(realtime.charge_state),
+                "charge_power_kw": charge_power_kw(realtime),
+                "time_to_full_minutes": time_to_full_minutes(realtime),
             }
 
         reading = to_reading(realtime)
