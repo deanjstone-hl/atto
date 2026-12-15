@@ -95,6 +95,11 @@ export type ChargeProgress = Owned & {
   soc_pct: number
   // Null when the collector has no battery capacity to work energy out from.
   energy_kwh: number | null
+  // atto/34: the charge power, the minutes left and where they came from; null when the poll had
+  // nothing to work them from, and for polls stored before migration 0004.
+  power_kw: number | null
+  time_left_minutes: number | null
+  time_left_source: 'byd' | 'estimate' | null
   created_at: string
 }
 

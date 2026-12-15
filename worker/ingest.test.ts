@@ -437,6 +437,25 @@ describe('the charge in progress (atto/19)', () => {
     expect(rows('charging_sessions')).toEqual([])
   })
 
+  it('stores the power, the minutes left and their source with the poll (atto/34)', async () => {
+    await ingest(
+      body({
+        open_charging_session: { ...open, power_kw: 1.6, time_left_minutes: 810, time_left_source: 'estimate' },
+      }),
+    )
+    expect(rows('charge_progress')).toMatchObject([
+      { power_kw: 1.6, time_left_minutes: 810, time_left_source: 'estimate' },
+    ])
+  })
+
+  it('refuses a poll whose time-left source is not one the collector sends', async () => {
+    const response = await ingest(
+      body({ open_charging_session: { ...open, time_left_minutes: 5, time_left_source: 'guess' } }),
+    )
+    expect(response.status).toBe(422)
+    expect(rows('charge_progress')).toEqual([])
+  })
+
   it('adds a row for the next poll of the same charge', async () => {
     await ingest(body({ open_charging_session: open }))
     await ingest(

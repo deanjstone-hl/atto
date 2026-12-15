@@ -83,3 +83,38 @@ describe('migration 0003: charge_progress', () => {
     ).toThrow(/FOREIGN KEY constraint failed/)
   })
 })
+
+describe('migration 0004: charge_progress power and time left (atto/34)', () => {
+  const insertWith = (overrides: Record<string, unknown>) =>
+    db
+      .prepare(
+        `insert into charge_progress (user_id, vehicle_id, started_at, observed_at, start_soc_pct, soc_pct, power_kw, time_left_minutes, time_left_source)
+         values (?, ?, '2026-11-24T06:48:00.000Z', ?, 40, 45, ?, ?, ?) returning *`,
+      )
+      .get(
+        user,
+        vehicleId,
+        (overrides.observed_at as string) ?? '2026-11-24T07:18:00.000Z',
+        (overrides.power_kw as number | null) ?? null,
+        (overrides.time_left_minutes as number | null) ?? null,
+        (overrides.time_left_source as string | null) ?? null,
+      ) as Record<string, unknown>
+
+  it('stores the power, the minutes left and where the minutes came from', () => {
+    const row = insertWith({ power_kw: 1.6, time_left_minutes: 810, time_left_source: 'estimate' })
+    expect(row).toMatchObject({ power_kw: 1.6, time_left_minutes: 810, time_left_source: 'estimate' })
+  })
+
+  it('takes a poll with none of them, as before this migration', () => {
+    const row = insertWith({ observed_at: '2026-11-24T07:48:00.000Z' })
+    expect(row).toMatchObject({ power_kw: null, time_left_minutes: null, time_left_source: null })
+  })
+
+  it.each([
+    ['a negative power', { observed_at: '2026-11-24T08:18:00.000Z', power_kw: -1 }],
+    ['negative minutes', { observed_at: '2026-11-24T08:48:00.000Z', time_left_minutes: -5 }],
+    ['an unknown source', { observed_at: '2026-11-24T09:18:00.000Z', time_left_source: 'guess' }],
+  ])('refuses %s', (_name, overrides) => {
+    expect(() => insertWith(overrides)).toThrow(/CHECK constraint failed/)
+  })
+})
