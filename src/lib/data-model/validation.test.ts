@@ -200,8 +200,18 @@ describe('validateChargeProgress (atto/19)', () => {
     ['soc_pct', { soc_pct: 101 }],
     ['soc_pct', { start_soc_pct: 50, soc_pct: 45 }],
     ['energy_kwh', { energy_kwh: -0.1 }],
+    ['power_kw', { power_kw: -1 }],
+    ['time_left_minutes', { time_left_minutes: 12.5 }],
+    ['time_left_minutes', { time_left_minutes: -3 }],
+    ['time_left_source', { time_left_source: 'guess' }],
   ])('refuses a bad %s', (field, overrides) => {
     expect(Object.keys(validateChargeProgress({ ...valid, ...overrides }))).toContain(field)
+  })
+
+  it('accepts the power and time left, each with its source, or with none of them (atto/34)', () => {
+    expect(validateChargeProgress({ ...valid, power_kw: 1.6, time_left_minutes: 810, time_left_source: 'estimate' })).toEqual({})
+    expect(validateChargeProgress({ ...valid, power_kw: 0, time_left_minutes: 0, time_left_source: 'byd' })).toEqual({})
+    expect(validateChargeProgress({ ...valid, power_kw: null, time_left_minutes: null, time_left_source: null })).toEqual({})
   })
 })
 

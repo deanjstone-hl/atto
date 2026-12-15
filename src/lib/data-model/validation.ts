@@ -182,6 +182,15 @@ export function validateChargeProgress(input: ChargeProgressInsert): ValidationE
     errors.soc_pct = 'Charge cannot be below the start charge'
   }
   if (isPresent(input.energy_kwh) && !(input.energy_kwh >= 0)) errors.energy_kwh = 'Energy must be 0 kWh or more'
+  if (isPresent(input.power_kw) && !(input.power_kw >= 0 && Number.isFinite(input.power_kw))) {
+    errors.power_kw = 'Power must be 0 kW or more'
+  }
+  if (isPresent(input.time_left_minutes) && !(Number.isInteger(input.time_left_minutes) && input.time_left_minutes >= 0)) {
+    errors.time_left_minutes = 'Time left must be a whole number of minutes, 0 or more'
+  }
+  if (isPresent(input.time_left_source) && input.time_left_source !== 'byd' && input.time_left_source !== 'estimate') {
+    errors.time_left_source = 'Time left source must be byd or estimate'
+  }
   return errors
 }
 
