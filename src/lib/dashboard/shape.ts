@@ -18,6 +18,10 @@ export type ChargingNow = {
   startSocPct: number
   socPct: number
   energyKwh: number | null
+  // Charge power while charging, and the time left with where it came from (atto/34); null when the poll had none.
+  powerKw: number | null
+  timeLeftMinutes: number | null
+  timeLeftSource: 'byd' | 'estimate' | null
   // Start to the poll that set the level, not to the clock: the row says "as of" that poll.
   elapsedMinutes: number
   observedAt: string
@@ -176,6 +180,9 @@ export function buildChargingNow(charge: ChargeProgress | null): ChargingNow | n
     startSocPct: charge.start_soc_pct,
     socPct: charge.soc_pct,
     energyKwh: charge.energy_kwh,
+    powerKw: charge.power_kw,
+    timeLeftMinutes: charge.time_left_minutes,
+    timeLeftSource: charge.time_left_source,
     elapsedMinutes: Math.max(0, Math.round(elapsedMs / MILLISECONDS_PER_MINUTE)),
     observedAt: charge.observed_at,
   }

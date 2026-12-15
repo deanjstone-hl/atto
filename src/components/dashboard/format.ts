@@ -38,6 +38,10 @@ export function formatKwh(kwh: number): string {
   return `${decimalFormat.format(kwh)} kWh`
 }
 
+export function formatKw(kw: number): string {
+  return `${decimalFormat.format(kw)} kW`
+}
+
 export function formatMoney(cents: number, currency: string): string {
   return new Intl.NumberFormat(LOCALE, { style: 'currency', currency }).format(
     centsToDollars(cents),

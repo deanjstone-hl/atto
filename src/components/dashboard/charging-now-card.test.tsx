@@ -46,6 +46,29 @@ describe('ChargingNowCard', () => {
     expect(text).toContain('1h 30m')
   })
 
+  it('shows the charge power and the time left, and says when that time is an estimate (atto/34)', async () => {
+    await render({ ...fixtureChargeInProgress, power_kw: 1.6, time_left_minutes: 810, time_left_source: 'estimate' })
+    const text = container.textContent ?? ''
+    expect(text).toContain('1.6 kW')
+    expect(text).toContain('Time left')
+    expect(text).toContain('13h 30m')
+    expect(text).toContain('estimate')
+  })
+
+  it('does not call BYD\'s own time to full an estimate', async () => {
+    await render({ ...fixtureChargeInProgress, power_kw: 1.6, time_left_minutes: 427, time_left_source: 'byd' })
+    const text = container.textContent ?? ''
+    expect(text).toContain('7h 7m')
+    expect(text).not.toContain('estimate')
+  })
+
+  it('shows a dash for the power and time left when the poll had neither', async () => {
+    await render({ ...fixtureChargeInProgress, power_kw: null, time_left_minutes: null, time_left_source: null })
+    const text = container.textContent ?? ''
+    expect(text).toContain('Time left')
+    expect(text).toContain('—')
+  })
+
   it('shows a dash for energy when the collector has no battery capacity', async () => {
     await render({ ...fixtureChargeInProgress, energy_kwh: null })
     expect(container.textContent).toContain('Energy so far')
