@@ -240,7 +240,7 @@ secrets).
    ```
 
    It checks its pre-flight (including that `~/.local/bin/uv` can make a venv, so the host
-   needs no `python3-venv`), builds the venv with `uv venv --clear` and installs `pybyd==0.0.80`
+   needs no `python3-venv`), builds the venv with `uv venv --clear` and installs `pybyd==0.0.85`
    into it, links the units and enables `atto1-collector.timer`. It is safe to re-run over a
    half-built venv. It changes nothing if a check fails. Without a capacity charging
    sessions are not recorded; readings still are.
@@ -303,7 +303,7 @@ source ~/repos/argus-config/envs/wsl2/bashrc.d/bitwarden.sh
 S=$(bitwarden-session)
 export BYD_USERNAME="$(bw get username 'atto1 BYD second account' --session "$S" --nointeraction)"
 export BYD_PASSWORD="$(bw get password 'atto1 BYD second account' --session "$S" --nointeraction)"
-uv run --no-project --with pybyd==0.0.80 python collector/read-byd.py --audit
+uv run --no-project --with pybyd==0.0.85 python collector/read-byd.py --audit
 ```
 
 A login with the second account does not sign the phone app out.
