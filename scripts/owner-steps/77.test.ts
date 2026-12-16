@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest'
 
 const root = join(import.meta.dirname, '../..')
 const script = join(root, 'scripts/owner-steps/77.sh')
-const PYBYD = 'pybyd==0.0.80'
+const PYBYD = 'pybyd==0.0.85'
 
 // Mirrors `uv venv`: an existing directory is an error unless --clear, and --clear empties it.
 const uvStub = [
