@@ -40,7 +40,7 @@ account, so a login with the second account does not sign the phone app out
   turns MQTT push on (the push listener of [Amendment 2](#amendment-2-charge-start-and-stop-from-the-byd-push-channel-atto8) is a separate script), and calls the GPS endpoint only with `--with-location`, which only a
   CarPlay-triggered run passes ([Amendment 1](#amendment-1-carplay-triggers-and-the-position-atto6)).
   `collector/read-byd.test.ts` fails if the source names any of them, and pins the GPS call to
-  that one branch. pybyd is pinned (`pybyd==0.0.80`: the first release that declares a guest account, which BYD requires of a shared car's account since 12 Nov 2026, [atto/3](https://github.com/deanjstone/atto/issues/3); the pin never goes below it).
+  that one branch. pybyd is pinned (`pybyd==0.0.85`, at or above the first release that declares a guest account; BYD requires that release of a shared car's account since 12 Nov 2026, [atto/3](https://github.com/deanjstone/atto/issues/3); the pin never goes below it).
 - **Fixed fields.** The reader prints eight values: VIN, model name, online flag, the car's
   timestamp, state of charge, range, odometer and pybyd's charge state. Location, doors,
   tyres and the other 130-odd realtime fields never leave the reader's process, so the privacy
