@@ -50,6 +50,20 @@ describe('TripsCard', () => {
     expect(text).toContain('22 km range')
   })
 
+  it('shows each finished trip\'s kWh/100 km, and the pooled figure with the note that it is derived', async () => {
+    await render()
+    expect(container.querySelectorAll('li')[1].textContent).toContain('9.2 kWh/100 km')
+    expect(container.textContent).toContain('9.2 kWh/100 km derived over 1 trip')
+    expect(container.textContent).toContain('Derived, not BYD\'s figure')
+  })
+
+  it('shows no pooled figure, but still the note, when no trip is long enough to have one', async () => {
+    const [open, ...rest] = fixtureTripReadings
+    await render(buildTrips([{ ...open, odometer_km: 5000 }, ...rest.map((row) => ({ ...row, odometer_km: 5002 }))], 30))
+    expect(container.textContent).not.toContain('derived over')
+    expect(container.textContent).toContain('Derived, not BYD\'s figure')
+  })
+
   it('links the start and end points to a map without calling a geocoder', async () => {
     await render()
     const hrefs = [...container.querySelectorAll('li')[1].querySelectorAll('a')].map((link) => link.getAttribute('href'))
