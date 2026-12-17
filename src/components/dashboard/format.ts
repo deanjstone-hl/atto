@@ -38,6 +38,10 @@ export function formatKwh(kwh: number): string {
   return `${decimalFormat.format(kwh)} kWh`
 }
 
+export function formatKwhPer100Km(kwhPer100Km: number): string {
+  return `${decimalFormat.format(kwhPer100Km)} kWh/100 km`
+}
+
 export function formatKw(kw: number): string {
   return `${decimalFormat.format(kw)} kW`
 }
