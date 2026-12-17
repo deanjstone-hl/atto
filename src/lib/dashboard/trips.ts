@@ -19,6 +19,8 @@ export type Trip = {
   socUsedPct: number | null
   // State of charge used times the battery capacity; null without a capacity.
   energyKwh: number | null
+  // Derived, not BYD's figure: energyKwh over distanceKm. Null under MIN_CONSUMPTION_DISTANCE_KM.
+  consumptionKwhPer100Km: number | null
   rangeUsedKm: number | null
   start: Position | null
   end: Position | null
@@ -26,6 +28,26 @@ export type Trip = {
 
 const CONNECT = 'carplay_connect'
 const DISCONNECT = 'carplay_disconnect'
+
+// State of charge is a whole percent, so on a short drive one step moves the figure by
+// tens of kWh/100 km. A trip shorter than this gets no per-trip figure.
+export const MIN_CONSUMPTION_DISTANCE_KM = 5
+
+export type Consumption = {
+  kwhPer100Km: number
+  tripCount: number
+  distanceKm: number
+  energyKwh: number
+}
+
+function roundToTenth(value: number): number {
+  return Math.round(value * 10) / 10
+}
+
+function consumptionOf(energyKwh: number | null, distanceKm: number | null): number | null {
+  if (energyKwh === null || distanceKm === null || distanceKm < MIN_CONSUMPTION_DISTANCE_KM) return null
+  return roundToTenth((energyKwh / distanceKm) * 100)
+}
 
 // Rows stored before the collector dropped BYD's no-fix 0, 0 (atto/21) still hold it: unknown.
 function position(row: RangeObservation): Position | null {
@@ -55,6 +77,7 @@ function started(open: RangeObservation): Trip {
     distanceKm: null,
     socUsedPct: null,
     energyKwh: null,
+    consumptionKwhPer100Km: null,
     rangeUsedKm: null,
     start: position(open),
     end: null,
@@ -64,14 +87,18 @@ function started(open: RangeObservation): Trip {
 function finished(open: RangeObservation, close: RangeObservation, batteryKwh: number | null): Trip {
   const socUsedPct = fall(open.soc_pct, close.soc_pct)
   const minutes = (Date.parse(close.observed_at) - Date.parse(open.observed_at)) / 60_000
+  const distanceKm = rise(open.odometer_km, close.odometer_km)
+  const energyKwh =
+    socUsedPct === null || batteryKwh === null ? null : Math.round((socUsedPct / 100) * batteryKwh * 100) / 100
   return {
     ...started(open),
     endedAt: close.observed_at,
     inProgress: false,
     durationMinutes: Number.isFinite(minutes) && minutes >= 0 ? Math.round(minutes) : null,
-    distanceKm: rise(open.odometer_km, close.odometer_km),
+    distanceKm,
     socUsedPct,
-    energyKwh: socUsedPct === null || batteryKwh === null ? null : Math.round((socUsedPct / 100) * batteryKwh * 100) / 100,
+    energyKwh,
+    consumptionKwhPer100Km: consumptionOf(energyKwh, distanceKm),
     rangeUsedKm: fall(open.displayed_range_km, close.displayed_range_km),
     end: position(close),
   }
@@ -97,4 +124,21 @@ export function buildTrips(readings: RangeObservation[], batteryKwh: number | nu
   }
   if (open !== null) trips.push(started(open))
   return trips.reverse()
+}
+
+// Pooled over the trips that have a figure: total energy over total distance, so a long
+// drive weighs more than a short one. Null when no trip has a figure.
+export function buildConsumption(trips: Trip[]): Consumption | null {
+  const measured = trips.filter(
+    (trip) => trip.consumptionKwhPer100Km !== null && trip.energyKwh !== null && trip.distanceKm !== null,
+  )
+  if (measured.length === 0) return null
+  const distanceKm = measured.reduce((sum, trip) => sum + (trip.distanceKm ?? 0), 0)
+  const energyKwh = measured.reduce((sum, trip) => sum + (trip.energyKwh ?? 0), 0)
+  return {
+    kwhPer100Km: roundToTenth((energyKwh / distanceKm) * 100),
+    tripCount: measured.length,
+    distanceKm,
+    energyKwh: Math.round(energyKwh * 100) / 100,
+  }
 }
