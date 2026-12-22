@@ -2,9 +2,8 @@
 // result to a gitignored file that wrangler reads with --config. The private values (D1 database
 // id, Access team domain and audience, the collector's service token id, the owner's Access
 // subject) are not committed. A placeholder name is both the environment variable and the Secrets
-// Manager key (`ATTO_ACCESS_AUD`, the `<REPO>_<KEY>` layout of argus-config/1414). The deploy
-// workflow hands each one over as an Actions secret in the environment, so CI never calls Secrets
-// Manager (the pattern of argus's with-d1-id.sh); by hand, a value missing from the environment is
+// Manager key (`ATTO_ACCESS_AUD`, the `<REPO>_<KEY>` layout of argus-config/1414). In a deploy,
+// scripts/with-deploy-values.sh reads each on the host and hands it over in the environment; by hand, a value missing from the environment is
 // read from Secrets Manager (`bws secret list`, with your own BWS_ACCESS_TOKEN). A value is never
 // printed and never put in an error.
 //

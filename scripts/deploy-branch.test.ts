@@ -470,7 +470,7 @@ describe('the wiring', () => {
     it('tells the guard which tag it is rolling back to, on the two steps that run the guard', () => {
       const body = text()
       const tagEnv = "DEPLOY_ROLLBACK_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}"
-      const guarded = body.split(/^ {6}- /m).slice(1).filter((step) => /run: pnpm run (db:migrate|deploy)\b/.test(step))
+      const guarded = body.split(/^ {6}- /m).slice(1).filter((step) => /run: .*pnpm run (db:migrate|deploy)\b/.test(step))
       expect(guarded).toHaveLength(2)
       for (const step of guarded) expect(step, step.split('\n')[0]).toContain(tagEnv)
       expect(body.split(tagEnv)).toHaveLength(3)
@@ -484,8 +484,8 @@ describe('the wiring', () => {
 
     it('runs the guarded scripts: migrate, then deploy, never wrangler directly', () => {
       const body = text()
-      const migrate = body.indexOf('run: pnpm run db:migrate')
-      const deploy = body.indexOf('run: pnpm run deploy')
+      const migrate = body.indexOf('-- pnpm run db:migrate')
+      const deploy = body.indexOf('-- pnpm run deploy')
       expect(migrate).toBeGreaterThan(-1)
       expect(deploy).toBeGreaterThan(migrate)
       expect(body).not.toMatch(/run:.*wrangler (deploy|d1)/)
@@ -494,24 +494,16 @@ describe('the wiring', () => {
     it('tests before it deploys', () => {
       const body = text()
       expect(body.indexOf('run: pnpm run test')).toBeGreaterThan(-1)
-      expect(body.indexOf('run: pnpm run test')).toBeLessThan(body.indexOf('run: pnpm run db:migrate'))
+      expect(body.indexOf('run: pnpm run test')).toBeLessThan(body.indexOf('-- pnpm run db:migrate'))
     })
 
-    it('takes its credentials from Secrets Manager through sm-action, ahead of the steps that need them only', () => {
-      const body = text()
-      expect(body).toMatch(/> CLOUDFLARE_API_TOKEN\n/)
-      expect(body).toMatch(/> CLOUDFLARE_ACCOUNT_ID\n/)
-      expect(body).not.toContain('secrets.CLOUDFLARE_')
-      expect(body).not.toMatch(/^env:/m)
-      expect(body).not.toMatch(/^ {4}env:/m)
-      const steps = body.replace(/^\s*#.*$/gm, '').split(/^ {6}- /m).slice(1)
-      const sm = steps.findIndex((step) => /uses: bitwarden\/sm-action@/.test(step))
-      expect(sm).toBeGreaterThan(-1)
-      for (const [index, step] of steps.entries()) {
-        const needsCredential = /run: pnpm run (db:migrate|deploy)\b/.test(step)
-        if (needsCredential) expect(index, step.split('\n')[0]).toBeGreaterThan(sm)
-        expect(/CLOUDFLARE_API_TOKEN/.test(step), step.split('\n')[0]).toBe(index === sm)
-      }
+    it('reads its credentials on the host, checked before the two steps that use them', () => {
+      const body = text().replace(/^\s*#.*$/gm, '')
+      expect(body).not.toMatch(/secrets\.|CLOUDFLARE_|BWS_ACCESS_TOKEN/)
+      const check = body.indexOf('with-deploy-values.sh --check')
+      expect(check).toBeGreaterThan(-1)
+      expect(check).toBeLessThan(body.indexOf('with-deploy-values.sh -- pnpm run db:migrate'))
+      expect(body).toContain('with-deploy-values.sh -- pnpm run deploy')
     })
 
     it('serialises deploys and never cancels one midway', () => {
