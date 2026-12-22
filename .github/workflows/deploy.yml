@@ -19,15 +19,23 @@ name: Deploy
 # A rollback works only for a release cut after this change, since an older tag carries the
 # old workflow, which skips the dispatch.
 #
-# Secrets (atto/10, the pilot of argus-config/1418): every value the deploy needs comes from Bitwarden
-# Secrets Manager through bitwarden/sm-action, pinned by full commit SHA (v3.0.1), with the one Actions
-# secret BWS_ACCESS_TOKEN: the token `github-actions` of the machine account `actions-read`, which has
-# Can read on the `actions` project only. The action looks a secret up by id, so the map below pairs each
-# id with its environment variable, in this one place. It exports them as masked environment variables
-# to the steps after it, and the only steps after it are the two that call wrangler. The repository is
-# public, so none of those values is in it: scripts/render-wrangler.ts fills the placeholders in
-# wrangler.jsonc from the environment and writes the gitignored config wrangler reads. It has no
-# pull_request trigger, so a fork's pull request never reaches the token or the secrets.
+# Secrets (atto/170): no workflow holds a Secrets Manager token or a repository secret. The deploy job
+# runs on the homelab deploy runner and scripts/with-deploy-values.sh reads each value by key name
+# there, with the host's own ~/.bws_token. The keys (project `actions`):
+#   ATTO_D1_DATABASE_ID         the D1 database id
+#   ATTO_ACCESS_TEAM_DOMAIN     the Cloudflare Access team domain
+#   ATTO_ACCESS_AUD             the Access application's audience tag
+#   ATTO_INGEST_CLIENT_ID       the BYD collector's Access service token (Client ID)
+#   ATTO_INGEST_OWNER_SUBJECT   the owner's Access user id
+#   ATTO_TRIGGER_CLIENT_ID      the phone's CarPlay Access service token (Client ID)
+#   ATTO_CLOUDFLARE_API_TOKEN   wrangler's API token, handed to it as CLOUDFLARE_API_TOKEN
+#   ATTO_CLOUDFLARE_ACCOUNT_ID  the account id, handed to it as CLOUDFLARE_ACCOUNT_ID
+# scripts/render-wrangler.ts fills the placeholders in wrangler.jsonc from them and writes the
+# gitignored config wrangler reads. The repository is public: the host job runs only for a push to
+# `deploy` or a dispatch, never a pull request, so a fork never reaches the runner or the values.
+#
+# Two jobs, so the host stays light: the checks and tests run on a hosted runner, then the host
+# installs and runs the two guarded scripts.
 
 on:
   push:
@@ -42,14 +50,12 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
-    name: Deploy atto1 Worker
+  verify:
+    name: Verify
     # A manual dispatch from main (or any other ref) would deploy unpromoted code. A release
     # tag is the one other ref: the rollback card's dispatch, whose commit the checkout guard
     # then requires `deploy` to have held.
-    if: >-
-      github.ref == 'refs/heads/deploy'
-      || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v'))
+    if: github.ref == 'refs/heads/deploy' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -63,15 +69,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      # Wrangler is a global tool, not a dependency (ADR-002), and the package.json scripts
-      # call it by name. Install it beside the job, not into the host, and put it on PATH.
-      - name: Install wrangler
-        run: |
-          mkdir -p "$RUNNER_TEMP/wrangler"
-          echo '{"private":true}' > "$RUNNER_TEMP/wrangler/package.json"
-          pnpm --dir "$RUNNER_TEMP/wrangler" add wrangler@4.156.0 --allow-build=esbuild --allow-build=workerd
-          echo "$RUNNER_TEMP/wrangler/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Typecheck and lint
         run: pnpm run typecheck && pnpm run lint
@@ -94,44 +91,64 @@ jobs:
       - name: Test
         run: pnpm run test
 
-      # The values below are what scripts/render-wrangler.ts and wrangler need; every one is a key of the
-      # `actions` project in Secrets Manager (id on the left, environment variable on the right):
-      #   ATTO_D1_DATABASE_ID        the D1 database id
-      #   ATTO_ACCESS_TEAM_DOMAIN    the Cloudflare Access team domain
-      #   ATTO_ACCESS_AUD            the Access application's audience tag
-      #   ATTO_INGEST_CLIENT_ID      the BYD collector's Access service token (Client ID)
-      #   ATTO_INGEST_OWNER_SUBJECT  the owner's Access user id
-      #   ATTO_TRIGGER_CLIENT_ID     the phone's CarPlay Access service token (Client ID)
-      #   CLOUDFLARE_API_TOKEN       wrangler's API token (the key ATTO_CLOUDFLARE_API_TOKEN, a copy of ci-deploy-atto1)
-      #   CLOUDFLARE_ACCOUNT_ID      the Cloudflare account id (the key ATTO_CLOUDFLARE_ACCOUNT_ID)
-      # wrangler reads the last two by those names, so the variable drops the ATTO_ prefix of its key.
-      # Placed last before wrangler so only the two steps below it see the values. A key with no
-      # secret behind its id makes this step fail, before anything changes.
-      - name: Read the deploy values from Secrets Manager
-        uses: bitwarden/sm-action@1238aae8fc64b212641190a9227c8a734ab1a793 # v3.0.1
+  deploy:
+    name: Deploy atto1 Worker
+    needs: verify
+    # A manual dispatch from main (or any other ref) would deploy unpromoted code. A release
+    # tag is the one other ref: the rollback card's dispatch, whose commit the checkout guard
+    # then requires `deploy` to have held.
+    if: github.ref == 'refs/heads/deploy' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v'))
+    runs-on: [self-hosted, homelab, deploy]
+    env:
+      NODE_OPTIONS: --max-old-space-size=1536
+    steps:
+      - uses: actions/checkout@v7
         with:
-          access_token: ${{ secrets.BWS_ACCESS_TOKEN }}
-          secrets: |
-            fd719060-b73b-45a8-b2c1-b5070178879b > ATTO_D1_DATABASE_ID
-            f14784cb-bd99-4724-93be-b50701788914 > ATTO_ACCESS_TEAM_DOMAIN
-            adad0a7d-5579-40ae-a426-b50701788b0e > ATTO_ACCESS_AUD
-            3c1ecf4c-60e9-430a-8b09-b50701788cc6 > ATTO_INGEST_CLIENT_ID
-            d4a02a35-2a12-41de-b518-b50701788e3e > ATTO_INGEST_OWNER_SUBJECT
-            593a8c42-7d28-49c4-8744-b509000033c0 > ATTO_TRIGGER_CLIENT_ID
-            d5ef370a-5738-4e13-9de0-b50900a40e86 > CLOUDFLARE_API_TOKEN
-            33229ee9-c727-4258-a9ea-b50900a40fbb > CLOUDFLARE_ACCOUNT_ID
+          persist-credentials: false
+
+      # setup-node, then the host's own pnpm (fnm's alias bin), which runs the packageManager pin:
+      # pnpm/action-setup's installer breaks on the self-hosted runners' npm. bws is in ~/.local/bin.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Use the host pnpm and tools
+        run: |
+          echo "$HOME/.local/share/fnm/aliases/default/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Wrangler is a global tool, not a dependency (ADR-002), and the package.json scripts
+      # call it by name. Install it beside the job, not into the host, and put it on PATH.
+      - name: Install wrangler
+        run: |
+          mkdir -p "$RUNNER_TEMP/wrangler"
+          echo '{"private":true}' > "$RUNNER_TEMP/wrangler/package.json"
+          pnpm --dir "$RUNNER_TEMP/wrangler" add wrangler@4.156.0 --allow-build=esbuild --allow-build=workerd
+          echo "$RUNNER_TEMP/wrangler/node_modules/.bin" >> "$GITHUB_PATH"
+
+      # Fails before anything changes if a value is missing; prints names only.
+      - name: Check the deploy values in Secrets Manager
+        run: bash scripts/with-deploy-values.sh --check
 
       # Both scripts start with scripts/require-deploy-checkout.sh: they refuse unless this
       # checkout is exactly what origin/deploy holds. If deploy moved on since this run
       # started, they stop, and the newer run deploys.
       - name: Apply D1 migrations
-        run: pnpm run db:migrate
+        run: bash scripts/with-deploy-values.sh -- pnpm run db:migrate
         env:
           # Set only for a rollback; empty means the guard wants HEAD to be `deploy` itself.
           DEPLOY_ROLLBACK_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
       - name: Deploy the Worker
-        run: pnpm run deploy
+        run: bash scripts/with-deploy-values.sh -- pnpm run deploy
         env:
           # Set only for a rollback; empty means the guard wants HEAD to be `deploy` itself.
           DEPLOY_ROLLBACK_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
+      # The runner's workspace persists between runs; the rendered config holds private values.
+      - name: Remove the rendered config
+        if: always()
+        run: rm -f wrangler.deploy.jsonc

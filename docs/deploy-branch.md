@@ -23,8 +23,8 @@ commit that is already on `main`. Model and decisions: argus-config#504 (map), #
 | PR to `main` | `ci.yml` | lint, build, test |
 | push to `main` | `ci.yml` | the same checks; no tag, no release, no deploy |
 | push to `deploy` | `release.yml` | `Test before release`, then semantic-release tags the promoted SHA and publishes the GitHub Release: one version per promotion (atto1#65, #70) |
-| push to `deploy` | `deploy.yml` | typecheck, lint, test, then `pnpm run db:migrate` and `pnpm run deploy`: the promotion is the deploy (argus-config#1048) |
-| push to `deploy` | `install-homelab.yml` | on the homelab runner: moves the collector checkout `~/repos/atto` to the promoted SHA and links, reloads and starts every `collector/systemd` unit (`scripts/install-homelab.sh`, atto/18). `deploy.yml` runs on a hosted runner and cannot do this |
+| push to `deploy` | `deploy.yml` | typecheck, lint and test on a hosted runner, then `pnpm run db:migrate` and `pnpm run deploy` on the homelab deploy runner: the promotion is the deploy (argus-config#1048) |
+| push to `deploy` | `install-homelab.yml` | on the homelab runner: moves the collector checkout `~/repos/atto` to the promoted SHA and links, reloads and starts every `collector/systemd` unit (`scripts/install-homelab.sh`, atto/18). `deploy.yml` deploys only the Worker |
 | manual dispatch | `deploy.yml`, `install-homelab.yml`, `release.yml` | the same job, refused unless the ref is `deploy` (replay, below); `install-homelab.yml` has no rollback-tag dispatch: a rollback is a revert plus a promotion |
 
 ## Versions
@@ -146,11 +146,10 @@ supplies the credentials, never a file in the repo.
 **None of those ids is in the tree.** `wrangler.jsonc` holds `@@ATTO_…@@` placeholders; where this list says
 "put it in `wrangler.jsonc`", store it in Bitwarden Secrets Manager
 instead (`ATTO_D1_DATABASE_ID`, `ATTO_ACCESS_AUD`, `ATTO_ACCESS_TEAM_DOMAIN`, see [public-cutover.md](public-cutover.md)),
-in the `actions` project: the deploy workflow reads them with `bitwarden/sm-action` (by secret id, mapped in
-`deploy.yml`; atto/10), hands them to the two wrangler steps as environment variables and
-`scripts/render-wrangler.ts` renders them into the gitignored `wrangler.deploy.jsonc`. The one Actions secret
-involved is `BWS_ACCESS_TOKEN`. A new key needs a secret in `actions` and an `<id> > <NAME>` line in `deploy.yml`,
-or the render step stops on an empty value.
+in the `actions` project: the deploy job reads them on the homelab host with `scripts/with-deploy-values.sh`
+(by key name, with the host's `~/.bws_token`; atto/170), and `scripts/render-wrangler.ts` renders them into the
+gitignored `wrangler.deploy.jsonc`. No Actions secret is involved. A new key needs a secret in `actions` and a
+line in `scripts/with-deploy-values.sh`.
 
 1. **Create the database**, then store the `database_id` it prints in Secrets Manager as
    `ATTO_D1_DATABASE_ID`:
@@ -169,12 +168,10 @@ or the render step stops on an empty value.
    Neither is a credential, but both name the owner's Cloudflare account, so neither is committed.
    While either is empty the Worker answers 503 to everything.
 3. **Store the two Cloudflare credentials** `deploy.yml` reads, in the `actions` project of Secrets Manager as
-   `ATTO_CLOUDFLARE_API_TOKEN` and `ATTO_CLOUDFLARE_ACCOUNT_ID`, and map their ids in the `secrets:` block of
-   `deploy.yml` (`<id> > CLOUDFLARE_API_TOKEN`, `<id> > CLOUDFLARE_ACCOUNT_ID`). Create a Cloudflare API token
+   `ATTO_CLOUDFLARE_API_TOKEN` and `ATTO_CLOUDFLARE_ACCOUNT_ID`. Create a Cloudflare API token
    (My Profile > API Tokens > Create Token) with `Workers Scripts: Edit`, `D1: Edit` and
    `Workers Routes: Edit` on the account and the `myargus.cc` zone, and keep it in Bitwarden.
-   The account id is on the Cloudflare dashboard, Workers & Pages overview. The workflow
-   exposes them only to the migrate and deploy steps.
+   The account id is on the Cloudflare dashboard, Workers & Pages overview.
 4. **Promote** the change (below). `deploy.yml` renders the config from Secrets Manager.
 
 ## Break-glass: apply D1 migrations and deploy the Worker by hand
@@ -221,7 +218,7 @@ no Supabase remains, and any workflow that deploys to Cloudflare triggers on `de
 It also pins `release.yml`: it triggers on `deploy` and a dispatch only, refuses any other ref,
 has no commit-list filter, has no `workflow_run` trigger, serialises on `concurrency: release`,
 gates `Release` on the proof or the check, holds no Cloudflare credential, and `.releaserc.json` releases from
-`deploy` with no plugin that commits back. `scripts/check-wiring.test.ts` pins the `Test before release` jobs and `scripts/ci/release-scripts-check.sh` (run by `ci.yml`) fails on a hand-edited copy of the vendored release scripts, whose bodies argus-config tests. `worker/config.test.ts` pins the `wrangler.jsonc` settings that keep the Worker behind Access, and that it holds only Secrets Manager placeholders and is deployed only through the rendered copy. `scripts/render-wrangler.test.ts`, `scripts/scrub-scan.test.ts`, `scripts/ci/install-bws.test.ts`, `scripts/public-safe.test.ts` (no self-hosted job, no `pull_request_target`, no secret in a pull-request workflow) and `scripts/owner-steps/108.test.ts` cover the public-repo changes ([public-cutover.md](public-cutover.md)).
+`deploy` with no plugin that commits back. `scripts/check-wiring.test.ts` pins the `Test before release` jobs and `scripts/ci/release-scripts-check.sh` (run by `ci.yml`) fails on a hand-edited copy of the vendored release scripts, whose bodies argus-config tests. `worker/config.test.ts` pins the `wrangler.jsonc` settings that keep the Worker behind Access, and that it holds only Secrets Manager placeholders and is deployed only through the rendered copy. `scripts/render-wrangler.test.ts`, `scripts/scrub-scan.test.ts`, `scripts/ci/install-bws.test.ts`, `scripts/public-safe.test.ts` (self-hosted only for `deploy`-push jobs, no `pull_request_target`, no secret in a pull-request workflow) and `scripts/owner-steps/108.test.ts` cover the public-repo changes ([public-cutover.md](public-cutover.md)).
 
 ## Gotchas
 

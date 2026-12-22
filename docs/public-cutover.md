@@ -1,5 +1,5 @@
 ---
-summary: "atto is a public repository with no private value in the tree: where each private value lives (Bitwarden Secrets Manager ATTO_* keys in the actions project, read by deploy.yml through sm-action), what keeps CI safe against fork pull requests, and the scrub scan"
+summary: "atto is a public repository with no private value in the tree: where each private value lives (Bitwarden Secrets Manager ATTO_* keys in the actions project, read on the deploy host by deploy.yml), what keeps CI safe against fork pull requests, and the scrub scan"
 read_when:
   - "adding an id, an address, an email or a fixture that looks like one to the tree"
   - "changing what the Worker or deploy.yml reads from Secrets Manager"
@@ -14,16 +14,12 @@ nothing private is in any commit. Keep it that way.
 ## Where each private value lives
 
 In the `actions` project of Bitwarden Secrets Manager (BWS) as `ATTO_*` keys (the `<REPO>_<KEY>` layout of
-[argus-config/1414](https://github.com/deanjstone/argus-config/issues/1414)). `deploy.yml` reads them with
-`bitwarden/sm-action` (pinned by commit SHA), using the Actions secret `BWS_ACCESS_TOKEN`, the token of the
-read-only machine account `actions-read` (Can read on `actions` only), and the action exports them as masked
-environment variables to the two wrangler steps, the last steps of the job. It looks a secret up by id, so the
-`secrets:` block of the `Read the deploy values from Secrets Manager` step is the one place that pairs each id
-with its variable; an id names a secret and reads nothing without the token, and `.gitleaks.toml` allows a
-UUID only on such a `<id> > <NAME>` line. `scripts/owner-steps/10.sh` moved the keys into `actions` (ids
-unchanged). A placeholder name in
-`wrangler.jsonc` is the environment variable and the BWS key at once; `scripts/render-wrangler.ts` reads each
-from the environment at deploy time (by hand it falls back to Secrets Manager with your own token).
+[argus-config/1414](https://github.com/deanjstone/argus-config/issues/1414)). No workflow holds a secret:
+the `deploy.yml` deploy job runs on the homelab deploy runner and `scripts/with-deploy-values.sh` reads each
+key by name there, with the host's own `~/.bws_token`, for the migrate and deploy commands only (atto/170).
+A placeholder name in `wrangler.jsonc` is the environment variable and the BWS key at once;
+`scripts/render-wrangler.ts` reads each from the environment at deploy time (by hand it falls back to
+Secrets Manager with your own token).
 
 | Key (BWS secret in `actions`) | Used by |
 |---|---|

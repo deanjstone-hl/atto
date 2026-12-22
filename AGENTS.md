@@ -29,11 +29,11 @@ Bitwarden Secrets Manager and are read by name; run `bash scripts/scrub-scan.sh`
 adds one. The app is served by a Cloudflare Worker (`worker/`) behind
 Cloudflare Access, over a D1 database (ADR-005). The Worker's only settings are `ACCESS_TEAM_DOMAIN`
 and `ACCESS_AUD`, `vars` in `wrangler.jsonc` held as `@@<bws secret name>@@` placeholders that
-`scripts/render-wrangler.ts` fills at deploy time from the environment, which `deploy.yml` fills from the `actions` project of Secrets Manager through `bitwarden/sm-action` (`.env.example` lists them); empty, the Worker refuses every request. Two more,
+`scripts/render-wrangler.ts` fills at deploy time from the environment, which `deploy.yml` fills on the homelab deploy runner from the `actions` project of Secrets Manager (`scripts/with-deploy-values.sh`; no workflow holds a token) (`.env.example` lists them); empty, the Worker refuses every request. Two more,
 `INGEST_CLIENT_ID` and `INGEST_OWNER_SUBJECT`, name the BYD collector's one Access service token (ADR-006);
 `TRIGGER_CLIENT_ID` names the phone's, a second token that reaches only `POST /api/collect/trigger` (atto/6, ADR-006 Amendment 1);
-empty, every service token is refused. CI stays safe for fork pull requests: every job runs on
-`ubuntu-latest`, never `self-hosted`, no `pull_request_target`, no secret in a pull-request workflow
+empty, every service token is refused. CI stays safe for fork pull requests: every pull-request job runs on
+`ubuntu-latest` (only `deploy`-push jobs use the self-hosted deploy runner), no `pull_request_target`, no secret in a pull-request workflow
 (`scripts/public-safe.test.ts`). The collector (`collector/`, run by a homelab timer) reads
 `BYD_USERNAME`, `BYD_PASSWORD`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` and `ATTO1_BATTERY_KWH`,
 the first four from Bitwarden Secrets Manager by name (the CarPlay pick-up, `collector/trigger.ts`, reads only the Access pair until something is pending); optional `ATTO1_BYD_BASE_URL` and `ATTO1_BYD_COUNTRY` name the BYD regional node for a non-AU account (default AU); see `docs/byd-collector.md`. Never run the reader

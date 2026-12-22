@@ -92,7 +92,7 @@ gitignored `wrangler.deploy.jsonc`, which `pnpm run db:migrate` and `pnpm run de
 wrangler. A placeholder name is the BWS key and the environment variable at once
 (`ATTO_ACCESS_AUD`, the `<REPO>_<KEY>` layout of
 [argus-config/1414](https://github.com/deanjstone/argus-config/issues/1414)). Each value comes from
-the environment (in CI, `bitwarden/sm-action` exports the Secrets Manager secret of the same name), else, for a
+the environment (in CI, `scripts/with-deploy-values.sh` reads the Secrets Manager secret of the same name), else, for a
 break-glass deploy by hand, from Secrets Manager through `bws secret list` with your own `BWS_ACCESS_TOKEN`.
 `.env.example` lists every key.
 
@@ -103,9 +103,9 @@ break-glass deploy by hand, from Secrets Manager through `bws secret list` with 
 | `ATTO_INGEST_CLIENT_ID`, `ATTO_INGEST_OWNER_SUBJECT` | `INGEST_CLIENT_ID`, `INGEST_OWNER_SUBJECT` for the BYD collector's service token (empty: no service token is accepted) |
 | `ATTO_TRIGGER_CLIENT_ID` | `TRIGGER_CLIENT_ID`, the phone's CarPlay service token (`atto1-carplay-phone`; empty: the phone token is refused) |
 
-`deploy.yml` reads every deploy value from the `actions` project of Secrets Manager through `bitwarden/sm-action` (pinned by commit SHA), with one Actions secret, `BWS_ACCESS_TOKEN`: the token `github-actions` of the machine account `actions-read`, which has Can read on `actions` only ([argus-config/1418](https://github.com/deanjstone/argus-config/issues/1418)). The action looks a secret up by id, so the id-to-variable map sits in one place, the `secrets:` block of the `Read the deploy values from Secrets Manager` step: the six `ATTO_*` values, and wrangler's `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which are the keys `ATTO_CLOUDFLARE_API_TOKEN` (a copy of `ci-deploy-atto1`) and `ATTO_CLOUDFLARE_ACCOUNT_ID`. A new value needs a secret in `actions` and an `<id> > <NAME>` line there. Without the token, or a secret behind an id, `deploy.yml` fails at that step before it changes anything.
+No workflow holds a secret or a Secrets Manager token. The `deploy.yml` deploy job runs on the homelab deploy runner, where `scripts/with-deploy-values.sh` reads each value from the `actions` project by key name with the host's own `~/.bws_token`: the six `ATTO_*` values, and `ATTO_CLOUDFLARE_API_TOKEN` and `ATTO_CLOUDFLARE_ACCOUNT_ID`, handed to wrangler as `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. `bash scripts/with-deploy-values.sh --check` prints `set` or `not set` for each and no value. A new value needs a secret in `actions` and a line in that script. A missing value fails the job before it changes anything.
 
-The values were moved into `actions` by the owner's one-time step, `scripts/owner-steps/10.sh` (idempotent; `--dry-run` first; it moves each mapped key, keeping its id, and checks each by id). `scripts/owner-steps/10.sh --delete-actions-secrets` deletes the Actions secrets it replaced, once the latest `Deploy` run on `deploy` is green on this path.
+CI runs `node scripts/public-safe-rules.ts --no-bws-token` (argus's rule file, copied unchanged), which fails a workflow that names `BWS_ACCESS_TOKEN`.
 
 `bash scripts/scrub-scan.sh` runs gitleaks with `.gitleaks.toml` (default rules plus tailnet and LAN
 addresses, hostnames, emails, mobile numbers, Cloudflare ids and Access team domains) over the
@@ -199,10 +199,10 @@ Production changes only from the `deploy` branch; full runbook in
 2. The owner promotes: the Approve on the ops-hub promotion card fast-forwards `deploy` to a
    commit already on `main`. Break-glass for a dead hub: `scripts/promote.sh --dry-run <sha>`, then
    `scripts/promote.sh <sha>` (owner's live approval of the exact command; fast-forward only).
-3. The push to `deploy` runs `deploy.yml`: install, typecheck, lint, test, then
-   `pnpm run db:migrate` and `pnpm run deploy`, with the `CLOUDFLARE_API_TOKEN` and
-   `CLOUDFLARE_ACCOUNT_ID` credentials and the six `ATTO_*` Worker values read from Secrets
-   Manager by `bitwarden/sm-action` just before them, scoped to those two steps as environment variables. Both scripts start with
+3. The push to `deploy` runs `deploy.yml`: install, typecheck, lint and test on a hosted runner,
+   then, on the homelab deploy runner, `pnpm run db:migrate` and `pnpm run deploy`, each wrapped
+   in `scripts/with-deploy-values.sh`, which reads the Cloudflare credentials and the six `ATTO_*`
+   Worker values from Secrets Manager for that command only. Both scripts start with
    `scripts/require-deploy-checkout.sh`, which refuses unless the checkout is exactly
    `origin/deploy`.
 4. The same push runs `install-homelab.yml` on the homelab runner: it moves the collector checkout

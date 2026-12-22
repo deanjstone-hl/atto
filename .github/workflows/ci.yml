@@ -55,6 +55,11 @@ jobs:
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$HOME/.local/bin" gitleaks
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # atto/170: the repository is public, so no workflow may name a Secrets Manager token.
+      # scripts/public-safe-rules.ts is argus's rule file, copied unchanged.
+      - name: Public-repository workflow rules
+        run: node scripts/public-safe-rules.ts --no-bws-token
+
       # scripts/check.sh: bats on the release wrapper, lint, build (tsc -b && vite build, so
       # the typecheck too) and test with NODE_ENV pinned to test. The homelab runners have
       # bats from apt; elsewhere the script fetches the same version.
