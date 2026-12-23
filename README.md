@@ -53,7 +53,7 @@ repository `atto1`, which is archived.
 
 Vite 8, React 19, TypeScript 6, Tailwind CSS v4 (CSS-first config in `src/index.css`), a Cloudflare
 Worker over D1, and UI components from the
-[`deanjstone-hl/frontend`](https://github.com/deanjstone-hl/frontend) shadcn registry.
+[`deanjstone/frontend`](https://github.com/deanjstone/frontend) shadcn registry.
 
 ## Prerequisites
 
