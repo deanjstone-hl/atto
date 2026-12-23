@@ -135,7 +135,7 @@ else
 fi
 
 drift_lines=()
-upstream_url="${LINKS_UPSTREAM:-https://raw.githubusercontent.com/deanjstone-hl/frontend/main/registry/links/links.json}"
+upstream_url="${LINKS_UPSTREAM:-https://raw.githubusercontent.com/deanjstone/frontend/main/registry/links/links.json}"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 if curl -fsS --max-time 15 "$upstream_url" -o "$scratch/upstream.json" 2> "$scratch/curl.err" \
