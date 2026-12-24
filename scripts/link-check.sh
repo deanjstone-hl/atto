@@ -17,7 +17,15 @@
 #   retired  a literal that names a host links.json marks retired
 #   config   Vite base, router basename, manifest start_url/scope, wrangler host
 #            and path, or a _redirects target that links.json does not hold
-#   drift    the vendored links.json is behind frontend's, or differs from it
+#   drift    the vendored links.json is behind the data source's revision, or, when
+#            LINKS_UPSTREAM is set, differs from it at the same revision.
+#            tailnetHost is never compared: the public copy holds a placeholder
+#
+# The data source is frontend's public links.json: revisions only, because the
+# public copy holds placeholders and a consumer's copy differs on purpose.
+# LINKS_UPSTREAM names another source for the full comparison: a URL, or a file
+# (a relative path is read from the caller's directory). An unreachable URL is
+# reported and passes; an unreadable file exits 2.
 #
 # Exempt from literal and retired: markdown, test files and fixtures, lockfiles,
 # changelogs, wrangler config and _redirects/_headers (the config check covers
@@ -40,6 +48,9 @@ while [[ $# -gt 0 ]]; do
 done
 [[ $mode == report || $mode == block ]] || usage
 
+upstream="${LINKS_UPSTREAM:-https://raw.githubusercontent.com/deanjstone/frontend/main/registry/links/links.json}"
+if [[ $upstream != *://* && $upstream != /* ]]; then upstream="$PWD/$upstream"; fi
+
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 builtin cd "$(git rev-parse --show-toplevel)"
 root="$PWD"
@@ -51,7 +62,7 @@ if [[ -z $registry ]]; then
   done
 fi
 if [[ -z $registry || ! -f $registry ]]; then
-  echo "link-check: no links.json found; install it with 'shadcn add deanjstone/frontend/links-data' or set LINKS_JSON" >&2
+  echo "link-check: no links.json found; copy yours from your links data source to the repo root, or set LINKS_JSON" >&2
   exit 2
 fi
 command -v jq > /dev/null || { echo "link-check: jq is required" >&2; exit 2; }
@@ -135,20 +146,30 @@ else
 fi
 
 drift_lines=()
-upstream_url="${LINKS_UPSTREAM:-https://raw.githubusercontent.com/deanjstone/frontend/main/registry/links/links.json}"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-if curl -fsS --max-time 15 "$upstream_url" -o "$scratch/upstream.json" 2> "$scratch/curl.err" \
-  && jq -e '.revision' "$scratch/upstream.json" > /dev/null 2>&1; then
+source_name="frontend's"
+[[ -n ${LINKS_UPSTREAM:-} ]] && source_name="$LINKS_UPSTREAM"
+read_upstream() {
+  if [[ $upstream == *://* ]]; then
+    curl -fsS --max-time 15 "$upstream" -o "$scratch/upstream.json" 2> "$scratch/curl.err"
+  else
+    cp -- "$upstream" "$scratch/upstream.json" 2> "$scratch/curl.err"
+  fi && jq -e '.revision' "$scratch/upstream.json" > /dev/null 2>&1
+}
+if read_upstream; then
   mine="$(jq -r '.revision' "$registry")"
   theirs="$(jq -r '.revision' "$scratch/upstream.json")"
   if [[ $mine -lt $theirs ]]; then
-    drift_lines+=("links.json is at revision $mine, frontend's is at revision $theirs: run 'shadcn add -o deanjstone/frontend/links-data'")
-  elif [[ $mine -eq $theirs ]] && [[ "$(jq -S . "$registry")" != "$(jq -S . "$scratch/upstream.json")" ]]; then
-    drift_lines+=("links.json differs from frontend's at the same revision $mine: edit it in frontend, not here")
+    drift_lines+=("links.json is at revision $mine, $source_name is at revision $theirs: copy links.json from your links data source")
+  elif [[ $mine -eq $theirs && -n ${LINKS_UPSTREAM:-} ]] && [[ "$(jq -S 'del(.tailnetHost)' "$registry")" != "$(jq -S 'del(.tailnetHost)' "$scratch/upstream.json")" ]]; then
+    drift_lines+=("links.json differs from $source_name at the same revision $mine: edit it in the data source, not here")
   fi
+elif [[ $upstream != *://* ]]; then
+  echo "link-check: could not read the data source $upstream" >&2
+  exit 2
 else
-  echo "link-check: drift skipped (could not read $upstream_url)"
+  echo "link-check: drift skipped (could not read $upstream)"
 fi
 
 {
@@ -176,3 +197,4 @@ if [[ $mode == block ]] && (( ${#literal_lines[@]} + ${#retired_lines[@]} + ${#c
   exit 1
 fi
 exit 0
+
