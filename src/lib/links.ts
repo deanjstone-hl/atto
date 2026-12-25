@@ -7,7 +7,7 @@ export const REGISTRY = {
   "revision": 3,
   "domain": "myargus.cc",
   "cookieDomain": ".myargus.cc",
-  "tailnetHost": "homelab.tail00500e.ts.net",
+  "tailnetHost": "homelab.invented-tailnet.ts.net",
   "entries": [
     {
       "id": "shell",
