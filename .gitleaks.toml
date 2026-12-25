@@ -73,16 +73,12 @@ paths = [
   '''\.gitleaks\.toml$''',
 ]
 
-# The vendored links registry (frontend ADR-0004, atto/14) lists the tailnet services' host. The
-# registry is published in the public frontend repo, so the two vendored copies add nothing new
-# to the tree; no other file may name a tailnet host.
+# The public placeholder tailnet host (frontend registry/links/links.json, frontend ADR-0004). It is
+# not a real tailnet: only that exact value passes, in any file; any other tailnet name still fails.
 [[allowlists]]
-description = "The tailnet host in the vendored links registry"
+description = "The public placeholder tailnet host"
 targetRules = ["tailnet-hostname"]
-paths = [
-  '''(?:^|/)links\.json$''',
-  '''(?:^|/)src/lib/links\.ts$''',
-]
+regexes = ['''^invented-tailnet\.ts\.net$''']
 
 # The sha256 of the pinned gitleaks release in ci.yml (atto/141): a published checksum of a public
 # download, not a secret. Allowed by its exact value only, so any other hex value still fails.
