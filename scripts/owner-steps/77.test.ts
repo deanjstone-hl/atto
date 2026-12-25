@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest'
 
 const root = join(import.meta.dirname, '../..')
 const script = join(root, 'scripts/owner-steps/77.sh')
-const PYBYD = 'pybyd==0.0.85'
+const PYBYD = 'pybyd==0.0.97'
 
 // Mirrors `uv venv`: an existing directory is an error unless --clear, and --clear empties it.
 const uvStub = [
@@ -213,15 +213,17 @@ describe('scripts/owner-steps/77.sh', () => {
 
 // pybyd 0.0.80 is the first release that declares a guest account (a car shared to the second
 // BYD account) on the requests that reach the car. BYD answers code 1001 to a guest that does
-// not, so a pin below it reads the car as "not supported" (atto/3). Every place that names the
-// pin must agree, or the runbook installs one version and the audit command runs another.
+// not, so a pin below it reads the car as "not supported" (atto/3). pybyd 0.0.97 is the first
+// release that BYD accepts for login again: 0.0.96 gets code 1033 on login (atto/181, pyBYD#128).
+// Every place that names the pin must agree, or the runbook installs one version and the audit
+// command runs another.
 describe('the pybyd pin', () => {
   const pins = (file: string) =>
     [...readFileSync(join(root, file), 'utf8').matchAll(/pybyd==(\d+)\.(\d+)\.(\d+)/g)].map((match) => match[0])
 
-  it('is at or above the first release that declares a guest account', () => {
+  it('is at or above 0.0.97, the first release whose login BYD accepts', () => {
     const [major, minor, patch] = PYBYD.replace('pybyd==', '').split('.').map(Number)
-    expect(major * 1_000_000 + minor * 1_000 + patch).toBeGreaterThanOrEqual(80)
+    expect(major * 1_000_000 + minor * 1_000 + patch).toBeGreaterThanOrEqual(97)
   })
 
   it.each([
