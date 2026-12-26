@@ -146,7 +146,7 @@ When the iPhone connects to or leaves CarPlay, an iOS Shortcut posts the event t
 its own Access service token; a second homelab timer (`atto1-collector-trigger.timer`, every
 minute) picks it up, runs the collector once, tags that reading `carplay_connect` or
 `carplay_disconnect` and adds the car's position to it (only a triggered reading carries one).
-The dashboard's Trips card pairs each connect with the next disconnect. Triggers are debounced:
+The dashboard's Trips card pairs each connect with the next disconnect. Each trip of 5 km or more shows a derived kWh/100 km (charge used times the battery capacity, over the odometer distance), with a pooled figure across the trips; it is not BYD's figure, which uses its own energy meter and window. Triggers are debounced:
 each event gets its own run, in order (a connect is never folded into a disconnect), and no run starts within two minutes of the end of the last. A failed run leaves its triggers pending for up to three tries. Setup,
 in order, and the Shortcut's exact settings: [docs/carplay-shortcut.md](docs/carplay-shortcut.md);
 the position amendment: [ADR-006](docs/decisions/adr-006-read-only-byd-import-via-second-account.md).

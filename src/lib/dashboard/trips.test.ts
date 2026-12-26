@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { RangeObservation } from '../data-model/types'
 import { fixtureTripReadings } from './fixtures'
-import { buildTrips } from './trips'
+import { buildConsumption, buildTrips, type Trip } from './trips'
 
 // Trips are worked out from the readings a CarPlay connect or disconnect triggered
 // (atto/6): each connect is paired with the next disconnect. Fake coordinates only.
@@ -37,6 +37,76 @@ const connect = (at: string, overrides: Partial<RangeObservation> = {}) => readi
 const disconnect = (at: string, overrides: Partial<RangeObservation> = {}) =>
   reading('carplay_disconnect', at, overrides)
 
+describe('kWh/100 km per trip (derived)', () => {
+  it('is the energy used over the distance driven, to one decimal place', () => {
+    const [trip] = buildTrips(
+      [
+        connect('2026-11-01T01:00:00Z', { soc_pct: 80, odometer_km: 5000 }),
+        disconnect('2026-11-01T01:40:00Z', { soc_pct: 72, odometer_km: 5026 }),
+      ],
+      30,
+    )
+    expect(trip).toMatchObject({ distanceKm: 26, energyKwh: 2.4, consumptionKwhPer100Km: 9.2 })
+  })
+
+  it('is left out for a trip under 5 km, where one whole percent of charge swings the figure', () => {
+    const [trip] = buildTrips(
+      [
+        connect('2026-11-01T01:00:00Z', { soc_pct: 80, odometer_km: 5000 }),
+        disconnect('2026-11-01T01:10:00Z', { soc_pct: 79, odometer_km: 5004 }),
+      ],
+      43.2,
+    )
+    expect(trip).toMatchObject({ distanceKm: 4, energyKwh: 0.43, consumptionKwhPer100Km: null })
+  })
+
+  it('is left out while a trip is in progress and when the battery capacity is unknown', () => {
+    expect(buildTrips([connect('2026-11-01T01:00:00Z')], 30)[0].consumptionKwhPer100Km).toBeNull()
+    const [trip] = buildTrips(
+      [
+        connect('2026-11-01T01:00:00Z', { soc_pct: 80, odometer_km: 5000 }),
+        disconnect('2026-11-01T02:00:00Z', { soc_pct: 70, odometer_km: 5030 }),
+      ],
+      null,
+    )
+    expect(trip.consumptionKwhPer100Km).toBeNull()
+  })
+})
+
+describe('buildConsumption', () => {
+  it('pools the energy and distance of the trips that have a figure, not an average of averages', () => {
+    const consumption = buildConsumption([
+      { ...fixtureTrip(), distanceKm: 26, energyKwh: 2.4, consumptionKwhPer100Km: 9.2 },
+      { ...fixtureTrip(), distanceKm: 10, energyKwh: 1.0, consumptionKwhPer100Km: 10 },
+      { ...fixtureTrip(), distanceKm: 3, energyKwh: 0.4, consumptionKwhPer100Km: null },
+      { ...fixtureTrip(), inProgress: true, distanceKm: null, energyKwh: null },
+    ])
+    expect(consumption).toEqual({ kwhPer100Km: 9.4, tripCount: 2, distanceKm: 36, energyKwh: 3.4 })
+  })
+
+  it('is null when no trip has a figure', () => {
+    expect(buildConsumption([])).toBeNull()
+    expect(buildConsumption([{ ...fixtureTrip(), distanceKm: 3, energyKwh: 0.4, consumptionKwhPer100Km: null }])).toBeNull()
+  })
+})
+
+function fixtureTrip(): Trip {
+  return {
+    id: 'trip',
+    startedAt: '2026-11-01T01:00:00Z',
+    endedAt: '2026-11-01T02:00:00Z',
+    inProgress: false,
+    durationMinutes: 60,
+    distanceKm: null,
+    socUsedPct: null,
+    energyKwh: null,
+    consumptionKwhPer100Km: null,
+    rangeUsedKm: null,
+    start: null,
+    end: null,
+  }
+}
+
 describe('buildTrips', () => {
   it('pairs a connect with the next disconnect and works out what the drive used', () => {
     const [trip] = buildTrips(
@@ -55,6 +125,7 @@ describe('buildTrips', () => {
       distanceKm: 31,
       socUsedPct: 6,
       energyKwh: 1.8,
+      consumptionKwhPer100Km: 5.8,
       rangeUsedKm: 18,
       start: { latitude: 0.25, longitude: 0.25 },
       end: { latitude: 0.5, longitude: -0.5 },
@@ -81,6 +152,7 @@ describe('buildTrips', () => {
       distanceKm: null,
       socUsedPct: null,
       energyKwh: null,
+      consumptionKwhPer100Km: null,
       rangeUsedKm: null,
       start: { latitude: 1, longitude: 2 },
       end: null,
