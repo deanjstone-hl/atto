@@ -171,13 +171,14 @@ describe('dashboard', () => {
 })
 
 describe('dashboard page frame', () => {
-  it('puts the title, description and Sign out in the page header', async () => {
+  it('puts the title and description in the page header and Sign out in the shared shell header', async () => {
     await render(fakeApi().api)
 
     const header = container.querySelector('[data-slot="page-header"]')
     expect(header?.querySelector('h1')?.textContent).toBe('ATTO1 dashboard')
     expect(header?.textContent).toMatch(/charge, range and charging history/i)
-    expect(header?.querySelector('[data-slot="page-header-actions"]')?.textContent).toMatch(/sign out/i)
+    const shellHeader = container.querySelector('[data-slot="app-shell-header"]')
+    expect(shellHeader?.textContent).toMatch(/sign out/i)
     expect(container.querySelectorAll('h1')).toHaveLength(1)
   })
 

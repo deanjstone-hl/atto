@@ -1,5 +1,4 @@
 import { DatabaseZap, Plus, TriangleAlert } from 'lucide-react'
-import type { ReactNode } from 'react'
 import { EmptyPage } from '@/components/empty-page'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
@@ -96,11 +95,9 @@ function EntryActions({ result, onAdd }: { result: DashboardData; onAdd: (entry:
 
 export function Dashboard({
   api,
-  headerAction,
   onAdd,
 }: {
   api: ApiClient
-  headerAction?: ReactNode
   onAdd: (entry: Entry) => void
 }) {
   const state = useDashboard(api)
@@ -110,16 +107,11 @@ export function Dashboard({
     ) : null
 
   return (
-    <main className="mx-auto flex min-h-svh max-w-6xl flex-col gap-4 p-4 sm:p-6">
+    <div className="flex flex-col gap-4">
       <PageHeader
         title="ATTO1 dashboard"
         description="Charge, range and charging history at a glance."
-        actions={
-          <>
-            {entryActions}
-            {headerAction}
-          </>
-        }
+        actions={entryActions}
       />
 
       {state.status === 'loading' && <DashboardSkeleton />}
@@ -143,6 +135,6 @@ export function Dashboard({
       )}
 
       {state.status === 'ready' && state.result.kind === 'ready' && <DashboardSections data={state.result.data} />}
-    </main>
+    </div>
   )
 }

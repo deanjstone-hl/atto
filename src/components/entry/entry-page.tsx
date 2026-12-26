@@ -1,5 +1,4 @@
 import { PageHeader } from '@/components/page-header'
-import { Button } from '@/components/ui/button'
 import type { ApiClient } from '@/lib/api'
 import type { Entry } from './entry'
 import { EntryForm } from './entry-form'
@@ -40,23 +39,16 @@ export function EntryPage({
 }) {
   const spec = specFor(entry)
   return (
-    <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-4 p-4 sm:p-6">
-      <PageHeader
-        title={spec.title}
-        description={spec.description}
-        actions={
-          <Button type="button" variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-        }
-      />
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      <PageHeader title={spec.title} description={spec.description} />
       <EntryForm
         key={entry.kind}
         api={api}
         spec={spec}
         vehicleId={entry.kind === 'vehicle' ? undefined : entry.vehicleId}
         onSaved={onSaved}
+        onCancel={onCancel}
       />
-    </main>
+    </div>
   )
 }

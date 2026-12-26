@@ -42,7 +42,7 @@ function Control({
   }
   if (field.control === 'select') {
     return (
-      <select {...shared} className={SELECT_CLASS} onChange={(event) => onChange(event.target.value)}>
+      <select {...shared} data-slot="input" className={SELECT_CLASS} onChange={(event) => onChange(event.target.value)}>
         {field.options?.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
@@ -67,11 +67,13 @@ export function EntryForm<Input>({
   spec,
   vehicleId,
   onSaved,
+  onCancel,
 }: {
   api: ApiClient
   spec: FormSpec<Input>
   vehicleId?: string
   onSaved: () => void
+  onCancel?: () => void
 }) {
   const prefix = useId()
   const [values, setValues] = useState(spec.initial)
@@ -160,10 +162,15 @@ export function EntryForm<Input>({
         </p>
       )}
 
-      <div>
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" disabled={pending}>
           {pending ? 'Saving…' : spec.submitLabel}
         </Button>
+        {onCancel !== undefined && (
+          <Button type="button" variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
       </div>
     </form>
   )
