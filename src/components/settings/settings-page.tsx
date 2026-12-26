@@ -18,18 +18,20 @@ export function SettingsPage({
 }: {
   font: Font
   onFontChange: (font: Font) => void
-  onClose: () => void
+  onClose?: () => void
 }) {
   return (
-    <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-4 p-4 sm:p-6">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
       <PageHeader
         title="Settings"
         description="Saved on this device and shared by every app on it."
         actions={
-          <Button variant="outline" onClick={onClose}>
-            <ArrowLeft data-icon="inline-start" aria-hidden="true" />
-            Back
-          </Button>
+          onClose ? (
+            <Button variant="outline" onClick={onClose}>
+              <ArrowLeft data-icon="inline-start" aria-hidden="true" />
+              Back
+            </Button>
+          ) : undefined
         }
       />
 
@@ -70,6 +72,6 @@ export function SettingsPage({
           </div>
         </CardContent>
       </Card>
-    </main>
+    </div>
   )
 }

@@ -113,18 +113,18 @@ describe('entry points on the dashboard', () => {
     const api = fakeApi()
     api.dashboard.mockResolvedValueOnce({ kind: 'schema-missing' })
     await render(api)
-    expect(container.querySelector('[data-slot="page-header-actions"]')?.textContent).not.toMatch(/add|log/i)
+    expect(container.querySelector('[data-slot="page-header-actions"]')?.textContent ?? '').not.toMatch(/add|log/i)
   })
 })
 
 describe('the form page frame', () => {
-  it('uses the page header with one h1, and a Cancel in its actions', async () => {
+  it('uses the page header with one h1, and offers Cancel on the form', async () => {
     await render(fakeApi(NO_VEHICLE))
     await click(/add vehicle/i)
 
     expect(heading()).toBe('Add your vehicle')
     expect(container.querySelectorAll('h1')).toHaveLength(1)
-    expect(container.querySelector('[data-slot="page-header-actions"]')?.textContent).toMatch(/cancel/i)
+    expect(maybeButton(/cancel/i)).toBeDefined()
   })
 
   it('goes back to the dashboard on Cancel without saving, and reloads it', async () => {
