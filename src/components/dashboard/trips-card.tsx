@@ -1,7 +1,7 @@
 import { Route } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { buildConsumption, type Position, type Trip } from '@/lib/dashboard/trips'
+import { buildConsumption, type BydConsumption, type Position, type Trip } from '@/lib/dashboard/trips'
 import {
   formatCoordinates,
   formatDateTime,
@@ -15,6 +15,7 @@ import { SectionEmpty } from './section-empty'
 
 type TripsCardProps = {
   trips: Trip[]
+  bydConsumption?: BydConsumption | null
 }
 
 const SHOWN_TRIPS = 10
@@ -49,7 +50,7 @@ function Point({ label, position }: { label: string; position: Position | null }
   )
 }
 
-export function TripsCard({ trips }: TripsCardProps) {
+export function TripsCard({ trips, bydConsumption = null }: TripsCardProps) {
   const shown = trips.slice(0, SHOWN_TRIPS)
   const consumption = buildConsumption(trips)
   return (
@@ -59,19 +60,32 @@ export function TripsCard({ trips }: TripsCardProps) {
         <CardDescription>CarPlay connect to disconnect, newest first</CardDescription>
       </CardHeader>
       <CardContent>
-        {trips.length > 0 && (
+        {(trips.length > 0 || bydConsumption !== null) && (
           <div className="mb-3 flex flex-col gap-1 text-sm text-muted-foreground">
-            {consumption !== null && (
+            {(bydConsumption !== null || consumption !== null) && (
               <p className="tabular-nums">
-                <span className="font-medium text-foreground">{formatKwhPer100Km(consumption.kwhPer100Km)}</span>{' '}
-                derived over {consumption.tripCount} {consumption.tripCount === 1 ? 'trip' : 'trips'} (
-                {formatKm(consumption.distanceKm)}, {formatKwh(consumption.energyKwh)})
+                {bydConsumption !== null && (
+                  <>
+                    <span className="font-medium text-foreground">
+                      {formatKwhPer100Km(bydConsumption.kwhPer100Km)}
+                    </span>{' '}
+                    BYD recent (as of {formatDateTime(bydConsumption.observedAt)})
+                    {consumption !== null && ' · '}
+                  </>
+                )}
+                {consumption !== null && (
+                  <>
+                    <span className="font-medium text-foreground">{formatKwhPer100Km(consumption.kwhPer100Km)}</span>{' '}
+                    derived over {consumption.tripCount} {consumption.tripCount === 1 ? 'trip' : 'trips'} (
+                    {formatKm(consumption.distanceKm)}, {formatKwh(consumption.energyKwh)})
+                  </>
+                )}
               </p>
             )}
             <p>
-              Derived, not BYD&apos;s figure: charge used (a whole percent) times the battery&apos;s capacity, over the
-              odometer distance. Trips under 5 km get no figure. BYD&apos;s app uses its own energy meter and window,
-              so the two can differ.
+              {bydConsumption !== null
+                ? "BYD's figure is from the car's recent-distance meter (nearest_energy_consumption). Ours is derived from whole-percent charge used times battery capacity over odometer distance on trips of 5 km or more, so the two can differ."
+                : "Derived, not BYD's figure: charge used (a whole percent) times the battery's capacity, over the odometer distance. Trips under 5 km get no figure. BYD's app uses its own energy meter and window, so the two can differ."}
             </p>
           </div>
         )}

@@ -21,6 +21,8 @@ export type Reading = {
   // atto/34: the power in kW while charging, and BYD's minutes to full; null when not charging or unknown.
   charge_power_kw: number | null
   time_to_full_minutes: number | null
+  // atto/35: BYD's own recent energy consumption (kWh/100 km); null when unavailable or failed.
+  byd_consumption_kwh_per_100km?: number | null
   // Present only when the reader was asked for the position and got one.
   latitude?: number
   longitude?: number
@@ -36,6 +38,7 @@ export type Observation = {
   trigger_event?: ReadingEvent
   latitude?: number
   longitude?: number
+  byd_consumption_kwh_per_100km?: number
 }
 
 export type VehicleInput = { vin: string; nickname: string; battery_capacity_kwh?: number }
@@ -68,7 +71,12 @@ export function parseReading(input: unknown): Reading {
   }
   const charge_power_kw = raw.charge_power_kw ?? null
   const time_to_full_minutes = raw.time_to_full_minutes ?? null
-  if (!isNumberOrNull(charge_power_kw) || !isNumberOrNull(time_to_full_minutes)) {
+  const byd_consumption_kwh_per_100km = raw.byd_consumption_kwh_per_100km ?? null
+  if (
+    !isNumberOrNull(charge_power_kw) ||
+    !isNumberOrNull(time_to_full_minutes) ||
+    !isNumberOrNull(byd_consumption_kwh_per_100km)
+  ) {
     throw new Error('reading has a missing or mistyped field')
   }
   const parsed: Reading = {
@@ -82,6 +90,7 @@ export function parseReading(input: unknown): Reading {
     charge_state,
     charge_power_kw: charge_power_kw ?? null,
     time_to_full_minutes: time_to_full_minutes ?? null,
+    byd_consumption_kwh_per_100km: byd_consumption_kwh_per_100km ?? null,
   }
   if (typeof latitude === 'number' && typeof longitude === 'number') {
     parsed.latitude = latitude
@@ -120,6 +129,10 @@ export function toObservation(reading: Reading, event?: ReadingEvent): Observati
     displayed_range_km: range,
   }
   if (odometer_km !== null && odometer_km >= 0) observation.odometer_km = Math.round(odometer_km)
+  const bydConsumption = reading.byd_consumption_kwh_per_100km ?? null
+  if (bydConsumption !== null && bydConsumption >= 0) {
+    observation.byd_consumption_kwh_per_100km = Math.round(bydConsumption * 100) / 100
+  }
   if (event !== undefined) {
     observation.trigger_event = event
     const { latitude, longitude } = reading

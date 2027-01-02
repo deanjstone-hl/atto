@@ -29,6 +29,7 @@ function reading(
     trigger_event: event,
     latitude: null,
     longitude: null,
+    byd_consumption_kwh_per_100km: null,
     ...overrides,
   }
 }

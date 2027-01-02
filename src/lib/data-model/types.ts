@@ -83,6 +83,9 @@ export type RangeObservation = Owned &
     // The car's position, on a reading that carries a trigger_event and no other (ADR-006).
     latitude: number | null
     longitude: number | null
+    // BYD's own recent energy consumption (kWh/100 km) from getEnergyConsumption (atto/35).
+    // Set by the collector only; null when unavailable or for rows before migration 0005.
+    byd_consumption_kwh_per_100km: number | null
   }
 
 // One collector poll of the charge still going, insert-only (migration 0003, atto/19). There

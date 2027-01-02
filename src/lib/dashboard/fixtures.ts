@@ -125,6 +125,7 @@ function observation(
     trigger_event: trip?.event ?? null,
     latitude: trip?.latitude ?? null,
     longitude: trip?.longitude ?? null,
+    byd_consumption_kwh_per_100km: null,
   }
 }
 
