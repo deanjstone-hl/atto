@@ -142,3 +142,18 @@ export function buildConsumption(trips: Trip[]): Consumption | null {
     energyKwh: Math.round(energyKwh * 100) / 100,
   }
 }
+
+export type BydConsumption = {
+  kwhPer100Km: number
+  observedAt: string
+}
+
+// Newest observation with BYD's own recent energy consumption figure (atto/35), or null.
+export function latestBydConsumption(observations: RangeObservation[]): BydConsumption | null {
+  for (const row of observations) {
+    if (row.byd_consumption_kwh_per_100km !== null) {
+      return { kwhPer100Km: row.byd_consumption_kwh_per_100km, observedAt: row.observed_at }
+    }
+  }
+  return null
+}

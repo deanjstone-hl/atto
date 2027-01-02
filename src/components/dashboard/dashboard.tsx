@@ -9,7 +9,7 @@ import { formatCacheAge } from '@/lib/dashboard-cache'
 import type { ApiClient } from '@/lib/api'
 import type { Entry } from '@/components/entry/entry'
 import type { DashboardData } from '@/lib/dashboard/types'
-import { buildTrips } from '@/lib/dashboard/trips'
+import { buildTrips, latestBydConsumption } from '@/lib/dashboard/trips'
 import {
   buildChargingNow,
   buildKeySpecs,
@@ -43,7 +43,10 @@ function DashboardSections({ data }: { data: DashboardData }) {
       </div>
       <KeySpecsCard specs={vehicle ? buildKeySpecs(vehicle, features) : []} />
       <div className="lg:col-span-3">
-        <TripsCard trips={buildTrips(tripReadings, vehicle?.battery_capacity_kwh ?? null)} />
+        <TripsCard
+          trips={buildTrips(tripReadings, vehicle?.battery_capacity_kwh ?? null)}
+          bydConsumption={latestBydConsumption(observations)}
+        />
       </div>
     </div>
   )

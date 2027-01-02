@@ -13,10 +13,11 @@ const code = source
   .join('\n')
 
 // get_gps_info is the one read added by atto/6, and only behind --with-location (see below).
-const READS = ['get_vehicles', 'get_vehicle_realtime', 'get_gps_info']
+// get_energy_consumption is the one read added by atto/35.
+const READS = ['get_vehicles', 'get_vehicle_realtime', 'get_energy_consumption', 'get_gps_info']
 
 describe('read-byd.py', () => {
-  it('calls only the three read methods on the pybyd client', () => {
+  it('calls only the four read methods on the pybyd client', () => {
     const calls = [...code.matchAll(/\bclient\.([a-z_]+)\(/g)].map((match) => match[1])
     expect(calls.length).toBeGreaterThan(0)
     expect(calls.filter((name) => !READS.includes(name))).toEqual([])
@@ -125,6 +126,14 @@ class Gps:
     latitude = 0.5
     longitude = -0.5
 
+class NearestEnergy:
+    def __init__(self, value):
+        self.ev_consumption = value
+
+class Energy:
+    def __init__(self, nearest):
+        self.nearest_energy_consumption = nearest
+
 class BydClient:
     def __init__(self, config): pass
     async def __aenter__(self): return self
@@ -153,6 +162,15 @@ class BydClient:
         if os.environ.get("STUB_GPS_FAIL"):
             raise RuntimeError(f"GPS endpoint failed for VIN {vin}")
         return Gps()
+    async def get_energy_consumption(self, vin):
+        if os.environ.get("STUB_ENERGY_FAIL"):
+            raise RuntimeError(f"Energy endpoint failed for VIN {vin}")
+        mode = os.environ.get("STUB_ENERGY")
+        if mode == "missing":
+            return Energy(None)
+        if mode == "unknown":
+            return Energy(NearestEnergy(-1))
+        return Energy(NearestEnergy(13.1))
 
 class BydConfig:
     @staticmethod
@@ -290,6 +308,7 @@ class BydConfig:
       const printed = JSON.parse(result.stdout)
       expect(Object.keys(printed).sort()).toEqual(
         [
+          'byd_consumption_kwh_per_100km',
           'charge_power_kw',
           'charge_state',
           'model_name',
@@ -323,6 +342,30 @@ class BydConfig:
       const result = run(['--audit', '--with-location'])
       expect(result.stderr).not.toContain('GPS-CALLED')
       expect(result.stdout).not.toMatch(/latitude|longitude/)
+    })
+  })
+
+  describe('BYD energy consumption (atto/35)', () => {
+    it('prints nearest_energy_consumption.ev_consumption on a normal reply', () => {
+      const result = run([])
+      expect(result.status).toBe(0)
+      expect(JSON.parse(result.stdout)).toMatchObject({ soc_pct: 53, byd_consumption_kwh_per_100km: 13.1 })
+    })
+
+    it('prints null when the endpoint returns no nearest_energy_consumption or an unknown value', () => {
+      for (const mode of ['missing', 'unknown']) {
+        const result = run([], { STUB_ENERGY: mode })
+        expect(result.status).toBe(0)
+        expect(JSON.parse(result.stdout)).toMatchObject({ soc_pct: 53, byd_consumption_kwh_per_100km: null })
+      }
+    })
+
+    it('does not stop the reading when the energy call fails, and logs no VIN', () => {
+      const result = run([], { STUB_ENERGY_FAIL: '1' })
+      expect(result.status).toBe(0)
+      expect(JSON.parse(result.stdout)).toMatchObject({ soc_pct: 53, byd_consumption_kwh_per_100km: null })
+      expect(result.stderr).toContain('Energy consumption read failed: RuntimeError')
+      expect(result.stderr).not.toContain('STUBVIN')
     })
   })
 

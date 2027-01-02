@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Read the ATTO 1's state from the BYD cloud, once, and print it as JSON (ADR-006).
 
-Read-only. It calls three pybyd methods, get_vehicles, get_vehicle_realtime and, only with
---with-location, the client's GPS read, and nothing else: no command method, no control PIN, no MQTT
-push. It prints a fixed handful of fields, so doors and tyres never leave this process. The
-position is read and printed only when the run was triggered from the phone's CarPlay connect
-or disconnect (atto/6, the ADR-006 amendment); the 15-minute timer never asks for it.
+Read-only. It calls four pybyd methods, get_vehicles, get_vehicle_realtime,
+get_energy_consumption and, only with --with-location, the client's GPS read, and nothing else:
+no command method, no control PIN, no MQTT push. It prints a fixed handful of fields, so doors
+and tyres never leave this process. The position is read and printed only when the run was
+triggered from the phone's CarPlay connect or disconnect (atto/6, the ADR-006 amendment); the
+15-minute timer never asks for it.
 
 Credentials come from BYD_USERNAME and BYD_PASSWORD in the environment (run.ts sets them
 for this one child); they are never printed. Use the second account (`atto1-byd-username`), not
@@ -86,6 +87,17 @@ def time_to_full_minutes(realtime):
     if hours is None or minutes is None:
         return None
     return int(hours * 60 + minutes)
+
+
+def byd_consumption_kwh_per_100km(energy):
+    """BYD's own recent EV energy consumption (kWh/100 km) from nearest_energy_consumption, or None."""
+    nearest = getattr(energy, "nearest_energy_consumption", None)
+    if nearest is None:
+        return None
+    value = as_number(getattr(nearest, "ev_consumption", None))
+    if value is None or value < 0:
+        return None
+    return round(value, 2)
 
 
 def is_empty_reading(reading):
@@ -208,6 +220,13 @@ async def main(audit, with_location):
             reading = to_reading(await read_realtime())
         if is_empty_reading(reading):
             raise SystemExit("the car sent an empty reading")
+        try:
+            energy = await client.get_energy_consumption(vehicle.vin)
+            reading["byd_consumption_kwh_per_100km"] = byd_consumption_kwh_per_100km(energy)
+        except Exception as error:  # the reading is worth more than the energy figure
+            # The class name only: pybyd's message can carry the VIN.
+            print(f"Energy consumption read failed: {type(error).__name__}", file=sys.stderr)
+            reading["byd_consumption_kwh_per_100km"] = None
         if with_location:
             try:
                 gps = await client.get_gps_info(vehicle.vin)

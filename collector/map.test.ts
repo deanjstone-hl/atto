@@ -14,6 +14,7 @@ const reading = (overrides: Partial<Reading> = {}): Reading => ({
   charge_state: 15,
   charge_power_kw: null,
   time_to_full_minutes: null,
+  byd_consumption_kwh_per_100km: null,
   ...overrides,
 })
 
@@ -231,5 +232,26 @@ describe('parseReading charge power and time to full (atto/34)', () => {
 
   it('refuses a mistyped charge power rather than guessing', () => {
     expect(() => parseReading({ ...reading(), charge_power_kw: '1.6' })).toThrow(/reading/i)
+  })
+})
+
+describe('BYD energy consumption (atto/35)', () => {
+  it('keeps byd_consumption_kwh_per_100km on parseReading and maps it to the observation', () => {
+    const parsed = parseReading({ ...reading(), byd_consumption_kwh_per_100km: 13.1 })
+    expect(parsed.byd_consumption_kwh_per_100km).toBe(13.1)
+    expect(toObservation(parsed)).toMatchObject({ byd_consumption_kwh_per_100km: 13.1 })
+  })
+
+  it('omits byd_consumption_kwh_per_100km from the observation when null or negative', () => {
+    expect(toObservation(reading({ byd_consumption_kwh_per_100km: null }))).not.toHaveProperty(
+      'byd_consumption_kwh_per_100km',
+    )
+    expect(toObservation(reading({ byd_consumption_kwh_per_100km: -1 }))).not.toHaveProperty(
+      'byd_consumption_kwh_per_100km',
+    )
+  })
+
+  it('refuses a mistyped byd_consumption_kwh_per_100km', () => {
+    expect(() => parseReading({ ...reading(), byd_consumption_kwh_per_100km: '13.1' })).toThrow(/reading/i)
   })
 })

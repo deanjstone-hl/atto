@@ -163,6 +163,12 @@ export function validateRangeObservation(
   ) {
     errors.latitude ??= `A ${input.trigger_event === 'manual' ? 'manual' : 'charge'} reading carries no position`
   }
+  if (
+    isPresent(input.byd_consumption_kwh_per_100km) &&
+    !(input.byd_consumption_kwh_per_100km >= 0 && Number.isFinite(input.byd_consumption_kwh_per_100km))
+  ) {
+    errors.byd_consumption_kwh_per_100km = 'BYD consumption must be 0 kWh/100 km or more'
+  }
   return errors
 }
 

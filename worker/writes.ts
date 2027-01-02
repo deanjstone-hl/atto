@@ -109,8 +109,9 @@ export const ENTITIES = {
       trigger_event: { kind: 'enum', values: READING_EVENTS },
       latitude: { kind: 'number' },
       longitude: { kind: 'number' },
+      byd_consumption_kwh_per_100km: { kind: 'number' },
     },
-    ingestOnly: ['trigger_event', 'latitude', 'longitude'],
+    ingestOnly: ['trigger_event', 'latitude', 'longitude', 'byd_consumption_kwh_per_100km'],
     validate: validateRangeObservation,
     // SQLite stores booleans as 0/1; the client gets booleans.
     shape: (row) => ({ ...row, climate_on: row.climate_on === null ? null : row.climate_on === 1 }),
