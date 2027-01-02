@@ -69,7 +69,7 @@ export function TripsCard({ trips, bydConsumption = null }: TripsCardProps) {
                     <span className="font-medium text-foreground">
                       {formatKwhPer100Km(bydConsumption.kwhPer100Km)}
                     </span>{' '}
-                    BYD recent (as of {formatDateTime(bydConsumption.observedAt)})
+                    BYD, last 50 km (as of {formatDateTime(bydConsumption.observedAt)})
                     {consumption !== null && ' · '}
                   </>
                 )}
@@ -84,7 +84,7 @@ export function TripsCard({ trips, bydConsumption = null }: TripsCardProps) {
             )}
             <p>
               {bydConsumption !== null
-                ? "BYD's figure is from the car's recent-distance meter (nearest_energy_consumption). Ours is derived from whole-percent charge used times battery capacity over odometer distance on trips of 5 km or more, so the two can differ."
+                ? "BYD's figure is from the car's rolling last-50 km meter. Ours is derived from whole-percent charge used times battery capacity over odometer distance on trips of 5 km or more, so the two can differ."
                 : "Derived, not BYD's figure: charge used (a whole percent) times the battery's capacity, over the odometer distance. Trips under 5 km get no figure. BYD's app uses its own energy meter and window, so the two can differ."}
             </p>
           </div>

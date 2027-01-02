@@ -89,12 +89,21 @@ def time_to_full_minutes(realtime):
     return int(hours * 60 + minutes)
 
 
+# Timeout for the optional energy-consumption read (atto/35): a slow or hanging call must
+# never delay or kill the main reading.
+ENERGY_TIMEOUT_SECONDS = float(os.environ.get("ATTO1_ENERGY_TIMEOUT_SECONDS") or 10)
+
+
 def byd_consumption_kwh_per_100km(energy):
-    """BYD's own recent EV energy consumption (kWh/100 km) from nearest_energy_consumption, or None."""
+    """BYD's own recent EV energy consumption (kWh/100 km) from nearest_energy_consumption.avg_ev_consumption,
+    or None when missing, negative, or not in kWh/100km."""
     nearest = getattr(energy, "nearest_energy_consumption", None)
     if nearest is None:
         return None
-    value = as_number(getattr(nearest, "ev_consumption", None))
+    unit = getattr(nearest, "ev_unit", None)
+    if unit is not None and unit != "kWh/100km":
+        return None
+    value = as_number(getattr(nearest, "avg_ev_consumption", None))
     if value is None or value < 0:
         return None
     return round(value, 2)
@@ -220,13 +229,6 @@ async def main(audit, with_location):
             reading = to_reading(await read_realtime())
         if is_empty_reading(reading):
             raise SystemExit("the car sent an empty reading")
-        try:
-            energy = await client.get_energy_consumption(vehicle.vin)
-            reading["byd_consumption_kwh_per_100km"] = byd_consumption_kwh_per_100km(energy)
-        except Exception as error:  # the reading is worth more than the energy figure
-            # The class name only: pybyd's message can carry the VIN.
-            print(f"Energy consumption read failed: {type(error).__name__}", file=sys.stderr)
-            reading["byd_consumption_kwh_per_100km"] = None
         if with_location:
             try:
                 gps = await client.get_gps_info(vehicle.vin)
@@ -237,6 +239,16 @@ async def main(audit, with_location):
                 print(f"GPS read failed: {type(error).__name__}", file=sys.stderr)
                 reading["latitude"] = None
                 reading["longitude"] = None
+        try:
+            energy = await asyncio.wait_for(
+                client.get_energy_consumption(vehicle.vin),
+                timeout=ENERGY_TIMEOUT_SECONDS,
+            )
+            reading["byd_consumption_kwh_per_100km"] = byd_consumption_kwh_per_100km(energy)
+        except Exception as error:  # the reading is worth more than the energy figure
+            # The class name only: pybyd's message can carry the VIN.
+            print(f"Energy consumption read failed: {type(error).__name__}", file=sys.stderr)
+            reading["byd_consumption_kwh_per_100km"] = None
         print(json.dumps(reading))
 
 

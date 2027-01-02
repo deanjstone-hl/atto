@@ -97,14 +97,14 @@ describe('TripsCard', () => {
     expect(container.querySelectorAll('li')[1].textContent).not.toContain('kWh')
   })
 
-  it('shows BYD recent consumption beside our derived figure and explains why they can differ', async () => {
+  it('shows BYD last-50 km consumption beside our derived figure and explains why they can differ', async () => {
     await render(buildTrips(fixtureTripReadings, 30), {
       kwhPer100Km: 13.1,
       observedAt: '2026-10-07T07:40:00.000Z',
     })
-    expect(container.textContent).toContain('13.1 kWh/100 km BYD recent')
+    expect(container.textContent).toContain('13.1 kWh/100 km BYD, last 50 km')
     expect(container.textContent).toContain('9.2 kWh/100 km derived over 1 trip')
-    expect(container.textContent).toContain("BYD's figure is from the car's recent-distance meter")
+    expect(container.textContent).toContain("BYD's figure is from the car's rolling last-50 km meter")
   })
 
   it('shows an empty state with no trips', async () => {

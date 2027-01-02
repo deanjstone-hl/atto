@@ -127,8 +127,10 @@ class Gps:
     longitude = -0.5
 
 class NearestEnergy:
-    def __init__(self, value):
-        self.ev_consumption = value
+    def __init__(self, avg, total=6.55, unit="kWh/100km"):
+        self.avg_ev_consumption = avg
+        self.ev_consumption = total
+        self.ev_unit = unit
 
 class Energy:
     def __init__(self, nearest):
@@ -163,6 +165,9 @@ class BydClient:
             raise RuntimeError(f"GPS endpoint failed for VIN {vin}")
         return Gps()
     async def get_energy_consumption(self, vin):
+        import asyncio
+        if os.environ.get("STUB_ENERGY_HANG"):
+            await asyncio.sleep(5)
         if os.environ.get("STUB_ENERGY_FAIL"):
             raise RuntimeError(f"Energy endpoint failed for VIN {vin}")
         mode = os.environ.get("STUB_ENERGY")
@@ -170,6 +175,8 @@ class BydClient:
             return Energy(None)
         if mode == "unknown":
             return Energy(NearestEnergy(-1))
+        if mode == "miles":
+            return Energy(NearestEnergy(21.0, unit="kWh/100mi"))
         return Energy(NearestEnergy(13.1))
 
 class BydConfig:
@@ -346,26 +353,32 @@ class BydConfig:
   })
 
   describe('BYD energy consumption (atto/35)', () => {
-    it('prints nearest_energy_consumption.ev_consumption on a normal reply', () => {
+    it('prints nearest_energy_consumption.avg_ev_consumption on a normal reply', () => {
       const result = run([])
       expect(result.status).toBe(0)
       expect(JSON.parse(result.stdout)).toMatchObject({ soc_pct: 53, byd_consumption_kwh_per_100km: 13.1 })
     })
 
-    it('prints null when the endpoint returns no nearest_energy_consumption or an unknown value', () => {
-      for (const mode of ['missing', 'unknown']) {
+    it('prints null when the endpoint returns no figure, an unknown value, or a non-km unit', () => {
+      for (const mode of ['missing', 'unknown', 'miles']) {
         const result = run([], { STUB_ENERGY: mode })
         expect(result.status).toBe(0)
         expect(JSON.parse(result.stdout)).toMatchObject({ soc_pct: 53, byd_consumption_kwh_per_100km: null })
       }
     })
 
-    it('does not stop the reading when the energy call fails, and logs no VIN', () => {
+    it('does not stop the reading when the energy call fails or times out, and logs no VIN', () => {
       const result = run([], { STUB_ENERGY_FAIL: '1' })
       expect(result.status).toBe(0)
       expect(JSON.parse(result.stdout)).toMatchObject({ soc_pct: 53, byd_consumption_kwh_per_100km: null })
       expect(result.stderr).toContain('Energy consumption read failed: RuntimeError')
       expect(result.stderr).not.toContain('STUBVIN')
+
+      const slow = run([], { STUB_ENERGY_HANG: '1', ATTO1_ENERGY_TIMEOUT_SECONDS: '0.05' })
+      expect(slow.status).toBe(0)
+      expect(JSON.parse(slow.stdout)).toMatchObject({ soc_pct: 53, byd_consumption_kwh_per_100km: null })
+      expect(slow.stderr).toContain('Energy consumption read failed: TimeoutError')
+      expect(slow.stderr).not.toContain('STUBVIN')
     })
   })
 
